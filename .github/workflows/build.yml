@@ -1,0 +1,127 @@
+name: Build APK
+
+# Upload a zip named nvgui*.zip (for example nvgui-0.3.0.zip) to the repository.
+# This workflow unpacks it over the repo, commits the result, builds the APK and publishes a release.
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Unpack nvgui zips
+        id: unpack
+        if: github.ref_type == 'branch'
+        shell: bash
+        run: |
+          #!/usr/bin/env bash
+          # Unpacks every nvgui*.zip found in the repository, applies it over the repo, commits and removes the zip.
+          # Files under .github/workflows/ are never touched (GitHub does not allow the built-in token to change them).
+          set -euo pipefail
+
+          out="${GITHUB_OUTPUT:-/dev/null}"
+          # Find every nvgui*.zip anywhere in the repo and order them by the version number in the file name.
+          mapfile -d '' zips < <(
+            find . \( -path ./.git -o -path ./node_modules -o -path ./android/build \) -prune -o -type f -iname 'nvgui*.zip' -print0 |
+            while IFS= read -r -d '' f; do
+              v="$(printf '%s' "${f##*/}" | grep -oE '[0-9]+([.][0-9]+)*' | head -n1 || true)"
+              printf '%s\t%s\0' "${v:-0}" "$f"
+            done | sort -zV | cut -z -f2-
+          )
+
+          if [ "${#zips[@]}" -eq 0 ]; then
+            echo "No nvgui*.zip found. Building the repository as it is."
+            echo "did=false" >> "$out"
+            exit 0
+          fi
+
+          names=""
+          for z in "${zips[@]}"; do
+            echo "Unpacking $z"
+            tmp="$(mktemp -d)"
+            unzip -oq "$z" -d "$tmp"
+            rm -rf "$tmp/__MACOSX"
+            find "$tmp" -name .DS_Store -delete
+            mapfile -t top < <(find "$tmp" -mindepth 1 -maxdepth 1)
+            src="$tmp"
+            if [ "${#top[@]}" -eq 1 ] && [ -d "${top[0]}" ]; then src="${top[0]}"; fi
+            (cd "$src" && tar cf - --exclude='./.git' --exclude='./.github/workflows' .) | tar xf - -p
+            if [ -f DELETE_FILES.txt ]; then
+              while IFS= read -r p || [ -n "$p" ]; do
+                p="${p%$'\r'}"
+                case "$p" in
+                  ''|/*|*..*|.git|.git/*|.github/workflows*) continue ;;
+                esac
+                echo "Removing $p"
+                rm -rf -- "./$p"
+              done < DELETE_FILES.txt
+              rm -f DELETE_FILES.txt
+            fi
+            rm -f -- "$z"
+            names="$names $(basename "$z")"
+            rm -rf "$tmp"
+          done
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+          else
+            git commit -q -m "Unpack$names"
+            if [ "${GITHUB_REF_TYPE:-branch}" = "branch" ] && [ -n "${GITHUB_REF_NAME:-}" ]; then
+              git push origin "HEAD:${GITHUB_REF_NAME}"
+            fi
+          fi
+          echo "did=true" >> "$out"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+
+      - name: Collect outputs
+        id: out
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk out/nvgui-debug.apk
+          tar czf out/nvgui-backend.tar.gz bridge web nvim tools README.md
+          echo "version=$(grep -oP "versionName '\K[^']+" android/app/build.gradle)" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nvgui
+          path: out/*
+
+      - name: Publish release
+        if: steps.unpack.outputs.did == 'true' || github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', steps.out.outputs.version) }}
+          target_commitish: ${{ steps.out.outputs.sha }}
+          name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', steps.out.outputs.version) }}
+          body_path: RELEASE_NOTES.md
+          files: out/*
