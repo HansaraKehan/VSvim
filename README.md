@@ -29,6 +29,16 @@ One line installs everything (Termux or Debian/Ubuntu) and starts the bridge:
 mkdir -p ~/nvgui && curl -fsSL https://github.com/YOUR-NAME/YOUR-REPO/releases/latest/download/nvgui-backend.tar.gz | tar xz -C ~/nvgui && sh ~/nvgui/tools/setup.sh --start
 ```
 
+### If `pkg` or `node` fail with "CANNOT LINK EXECUTABLE"
+
+Errors such as `cannot locate symbol "SSL_set_quic_tls_early_data_enabled"` (curl) or `library "libicui18n.so.79" not found` (node) mean Termux packages are only partly upgraded. Termux does not support that. `pkg` itself needs a working curl, so repair with `apt` directly:
+
+```
+apt update && apt full-upgrade -y
+```
+
+"No mirror or mirror group selected" is only a warning. Run `termux-change-repo` to pick one. Use Termux from F-Droid, not the Play Store. The app's setup does all of this for you and shows the output in Termux and in the app. The log is `~/nvgui-setup.log`.
+
 ## Linux environment (VM)
 
 The VM has its own network. Start the bridge with `NVGUI_HOST=0.0.0.0 node server.js` and use the VM's address (or a forwarded port) in the app. The token is the only protection on that network, so keep it secret (`~/.nvgui/token`).

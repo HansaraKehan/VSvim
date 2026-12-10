@@ -15,10 +15,16 @@ android {
         applicationId 'dev.nvgui.app'
         minSdk 24
         targetSdk 34
-        versionCode 6
-        versionName '0.5.0'
+        versionCode 7
+        versionName '0.5.1'
         // The workflow runs inside the project's repository, so the app can learn where to download the backend from.
         buildConfigField 'String', 'REPO', ("\"" + (System.getenv('GITHUB_REPOSITORY') ?: '') + "\"").toString()
+    }
+    sourceSets {
+        // tools/app-assets/termux/bootstrap.sh is the script the app runs in Termux
+        main {
+            assets.srcDir "$rootDir/../tools/app-assets"
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

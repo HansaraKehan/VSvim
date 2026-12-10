@@ -42,6 +42,13 @@ input.in{width:100%;height:46px;border-radius:10px;border:1px solid var(--line);
 .bar i{display:block;height:100%;width:6%;border-radius:4px;background:linear-gradient(90deg,var(--accent),#7fc1ff,var(--accent));background-size:200% 100%;animation:shimmer 1.4s linear infinite;transition:width 1.2s ease}
 .note{font-size:13px;color:var(--muted);text-align:center;min-height:20px}
 .err{color:var(--err)}
+.live{margin:10px 0 2px;animation:rise .4s both}
+.live .step{font-size:14px;color:var(--fg);text-align:center;min-height:22px}
+.live .pc{font-size:12px;color:var(--muted);text-align:center}
+.logbox{background:#101214;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:8px;font:11px/1.45 ui-monospace,Menlo,monospace;color:#b8b8b8;max-height:132px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+.logbox.bad{border-color:#6b2b2b;max-height:190px}
+.live .step.err{color:var(--err)}
+.errtitle{color:var(--err);font-weight:600;text-align:center;margin:6px 0 2px}
 .hint{font-size:13px;color:var(--warn);text-align:center;margin:8px 0;animation:rise .4s both}
 .confetti{position:absolute;left:50%;top:44%;pointer-events:none}
 .confetti i{position:absolute;width:8px;height:8px;border-radius:2px;background:var(--c);opacity:0;animation:burst 1.1s ease-out forwards}
@@ -103,8 +110,31 @@ var GuideLogic = (function () {
     var text = sec < 6 ? 'Sending the setup to Termux...' : sec < 40 ? 'Installing Neovim and Node.js...' : sec < 120 ? 'Downloading the editor...' : 'Still working. The first time takes a few minutes.';
     return { pct: Math.max(6, pct), text: text };
   }
+  // What to show for the status that Termux reports. Falls back to a time based estimate when nothing arrives.
+  function statusView(s, sec) {
+    s = s || {};
+    if (s.error) return { mode: 'error', pct: s.pct || 0, text: s.error, hint: s.hint || '' };
+    if ((s.events || 0) > 0) {
+      var stalled = typeof s.quiet === 'number' && s.quiet > 90;
+      return {
+        mode: stalled ? 'quiet' : 'working', pct: Math.max(2, Math.min(97, s.pct | 0)), text: s.step || 'Working...',
+        hint: stalled ? 'Termux has not reported anything for ' + Math.round(s.quiet) + ' seconds. Open Termux to see what it is doing.' : ''
+      };
+    }
+    var p = setupProgress(sec);
+    var lost = sec > 15;
+    return { mode: lost ? 'nosignal' : 'working', pct: p.pct, text: p.text, hint: lost ? 'Nothing has come back from Termux yet. Tap "Show progress in Termux" to watch it there.' : '' };
+  }
+  function errorReport(s) {
+    s = s || {};
+    var out = ['Nvim GUI setup failed', 'Step: ' + (s.step || '-'), 'Error: ' + (s.error || '-')];
+    if (s.hint) out.push('Hint: ' + s.hint);
+    if (s.fix) out.push('Fix by hand in Termux: ' + s.fix);
+    out.push('', 'Last output:');
+    return out.concat(s.lines || []).join('\n');
+  }
   function validUrl(s) { return /^https?:\/\/[^\s]+$/i.test(String(s || '').trim()); }
-  return { STEPS: STEPS, stepDone: stepDone, autoAdvance: autoAdvance, startStep: startStep, termuxSettingCommand: termuxSettingCommand, installCommand: installCommand, validRepo: validRepo, setupProgress: setupProgress, validUrl: validUrl };
+  return { STEPS: STEPS, stepDone: stepDone, autoAdvance: autoAdvance, startStep: startStep, termuxSettingCommand: termuxSettingCommand, installCommand: installCommand, validRepo: validRepo, setupProgress: setupProgress, statusView: statusView, errorReport: errorReport, validUrl: validUrl };
 })();
 if (typeof module !== 'undefined') module.exports = GuideLogic;
 </script>
@@ -118,16 +148,25 @@ if (typeof module !== 'undefined') module.exports = GuideLogic;
   var mock = false;
   if (!window.Native) {
     mock = true;
-    var ms = { termux: false, perm: false, battery: false, up: false, repo: 'you/nvgui', sdk: 34, version: '0.5.0', mode: '' }, t0 = 0;
+    var ms = { termux: false, perm: false, battery: false, up: false, repo: 'you/nvgui', sdk: 34, version: '0.5.1', mode: '' }, t0 = 0;
     var later = function (fn, sec) { setTimeout(fn, FAST ? 30 : sec * 1000); };
     window.Native = {
-      state: function () { return JSON.stringify(ms); },
+      state: function () { if (ms.run && !ms.runFail && (Date.now() - ms.run) / 1000 * (FAST ? 20 : 1) >= 14) ms.up = true; return JSON.stringify(ms); },
       openUrl: function () { later(function () { ms.termux = true; }, 2.5); },
       openTermux: function () {}, copy: function () {}, setRepo: function (r) { ms.repo = r; },
       requestTermuxPermission: function () { later(function () { ms.perm = true; }, 1.6); },
       requestBattery: function () { later(function () { ms.battery = true; }, 1.4); },
       openBatterySettings: function () {},
-      startBackend: function () { ms.mode = 'auto'; later(function () { ms.up = true; }, 9); return true; },
+      startBackend: function () { ms.mode = 'auto'; ms.run = Date.now(); ms.runFail = /fail/.test(location.search) && !ms.retried; ms.up = false; return true; },
+      setupStatus: function () {
+        if (!ms.run) return JSON.stringify({ pct: 0, step: '', error: '', hint: '', events: 0, quiet: -1, lines: [] });
+        var sec = (Date.now() - ms.run) / 1000 * (FAST ? 20 : 1);
+        var steps = [[0, 6, 'Checking what is already installed'], [2, 22, 'Upgrading all Termux packages'], [5, 45, 'Installing nodejs neovim'], [8, 66, 'Downloading the editor backend'], [10, 74, 'Installing the editor packages (npm)'], [12, 96, 'Starting the editor backend']];
+        var cur = steps[0], lines = [];
+        steps.forEach(function (x) { if (sec >= x[0]) { cur = x; lines.push('== ' + x[2]); lines.push('Get:1 https://packages.termux.dev stable/main aarch64 ' + x[2].split(' ')[0].toLowerCase() + ' [' + (x[1] * 37) + ' kB]'); } });
+        if (ms.runFail && sec >= 8) { ms.retried = true; return JSON.stringify({ pct: 45, step: 'Installing nodejs neovim', error: 'Could not install nodejs neovim', hint: 'Termux could not reach the internet or the package server. Check the connection and try again.', events: 9, quiet: 0, lines: lines.concat(['E: Failed to fetch https://packages.termux.dev/apt/termux-main/nodejs_22.tar [Could not resolve host]']) }); }
+        return JSON.stringify({ pct: cur[1], step: cur[2], error: '', hint: '', events: 9, quiet: 0, lines: lines.slice(-14) });
+      },
       finishGuide: function () { document.title = 'finished'; if (!FAST) alert('In the app, the editor opens now.'); },
       connectManual: function () { if (!FAST) alert('In the app, the editor opens now.'); },
       retry: function () {}, resetGuide: function () {}
@@ -197,6 +236,31 @@ if (typeof module !== 'undefined') module.exports = GuideLogic;
     go();
   }
 
+  // A progress panel: bar, current step, and the last lines of output. Shared by the setup and starting screens.
+  function livePanel() { /* shows bar, step, output */
+    var bar = h('div', { class: 'bar' }, h('i')), step = h('div', { class: 'step' }), pc = h('div', { class: 'pc' }), hint = h('div', { class: 'hint' }), log = h('div', { class: 'logbox' });
+    var el = h('div', { class: 'live' }, bar, step, pc, hint, log), shown = '';
+    hint.style.display = 'none'; log.style.display = 'none';
+    return {
+      el: el,
+      update: function (status, sec) {
+        var sv = L.statusView(status, sec);
+        bar.firstChild.style.width = sv.pct + '%';
+        step.textContent = sv.text; step.className = 'step' + (sv.mode === 'error' ? ' err' : '');
+        pc.textContent = sv.mode === 'error' ? 'Stopped at ' + sv.pct + '%' : sv.pct + '%';
+        hint.textContent = sv.hint; hint.style.display = sv.hint ? '' : 'none';
+        var lines = (status && status.lines) || [], joined = lines.join('\n');
+        log.className = 'logbox' + (sv.mode === 'error' ? ' bad' : '');
+        if (lines.length && joined !== shown) { shown = joined; log.style.display = ''; log.textContent = joined; log.scrollTop = log.scrollHeight; }
+        return sv;
+      }
+    };
+  }
+  function readStatus() {
+    try { if (typeof N.setupStatus === 'function') return JSON.parse(N.setupStatus()); } catch (e) { /* ignore */ }
+    return { pct: 0, step: '', error: '', hint: '', events: 0, quiet: -1, lines: [] };
+  }
+
   // ---- screens ----
   var screens = {
     welcome: function (c) {
@@ -231,7 +295,7 @@ if (typeof module !== 'undefined') module.exports = GuideLogic;
         btn('Done, I pasted it', function () { flags.settingDone = true; saveFlags(); go('setup'); }));
     },
     setup: function (c, up) {
-      var started = false, t = 0, repoIn = null, status = h('div', { class: 'note' }), bar = h('div', { class: 'bar' }, h('i')), msg = h('div', { class: 'note' });
+      var started = false, t0 = 0, repoIn = null, msg = h('div', { class: 'note' }), panel = livePanel(), errActions = h('div', {});
       var needRepo = !st.repo;
       var startBtn;
       if (needRepo) repoIn = h('input', { class: 'in', placeholder: 'your-name/your-repository', autocapitalize: 'off', autocomplete: 'off' });
@@ -241,18 +305,27 @@ if (typeof module !== 'undefined') module.exports = GuideLogic;
           if (!L.validRepo(repoIn.value)) { msg.textContent = 'Type the repository as owner/name, for example jane/nvgui.'; msg.className = 'note err'; return; }
           N.setRepo(repoIn.value.trim());
         }
+        msg.textContent = ''; msg.className = 'note'; errActions.innerHTML = '';
         var ok = N.startBackend();
-        if (ok === false) { msg.textContent = 'Termux did not accept the request. Check that Termux is installed and the permission was allowed.'; msg.className = 'note err'; return; }
-        started = true; startBtn.disabled = true; startBtn.firstChild.textContent = 'Working...'; bar.style.display = '';
-        t = 0;
-        var iv = setInterval(function () { t += FAST ? 20 : 1; var p = L.setupProgress(t); bar.firstChild.style.width = p.pct + '%'; status.textContent = p.text; if (!document.body.contains(c) && !FAST) clearInterval(iv); }, FAST ? 20 : 1000);
-        c.__iv = iv;
+        if (ok === false) { msg.textContent = 'Termux did not accept the request. Check that Termux is installed, the permission was allowed and the Termux setting from the last step is on.'; msg.className = 'note err'; return; }
+        started = true; startBtn.disabled = true; startBtn.firstChild.textContent = 'Working...'; panel.el.style.display = '';
+        t0 = Date.now();
       });
-      bar.style.display = 'none';
-      c.append(art(SVG.logo, 'pulse'), h('h1', {}, 'Install and start'), h('p', { class: 'lead' }, 'This installs Neovim, Node.js and the editor backend in Termux, then starts it. The first time takes a few minutes. Keep this screen open.'),
-        repoIn, bar, status, msg, h('div', { class: 'sp' }), startBtn,
+      panel.el.style.display = 'none';
+      c.append(art(SVG.logo, 'pulse'), h('h1', {}, 'Install and start'), h('p', { class: 'lead' }, 'This checks Termux, installs or repairs Neovim and Node.js only if needed, then starts the backend. The first time takes a few minutes. Keep this screen open. You can watch the full output in Termux.'),
+        h('div', {}, repoIn), panel.el, msg, errActions, h('div', { class: 'sp' }), startBtn,
         btn('Show progress in Termux', function () { N.openTermux(); }, 'ghost'));
-      up.push(function (s) { if (s.up && c.__iv) clearInterval(c.__iv); if (s.up) { bar.firstChild.style.width = '100%'; status.textContent = 'The backend is running.'; } });
+      up.push(function (s) {
+        if (!started) return;
+        if (s.up) { panel.update({ pct: 100, step: 'The backend is running.', events: 1, quiet: 0, lines: [] }, 0); return; }
+        var status = readStatus(), sv = panel.update(status, (Date.now() - t0) / 1000 * (FAST ? 100 : 1));
+        if (sv.mode === 'error') {
+          started = false; startBtn.disabled = false; startBtn.firstChild.textContent = 'Try again';
+          msg.textContent = ''; errActions.innerHTML = '';
+          if (status.fix) errActions.append(h('div', { class: 'box' }, status.fix), btn('Copy fix command', function () { N.copy(status.fix); this.firstChild.textContent = 'Copied. Paste it in Termux'; }), btn('Open Termux', function () { N.openTermux(); }, 'ghost'));
+          errActions.append(btn('Copy error details', function () { N.copy(L.errorReport(status)); this.firstChild.textContent = 'Copied'; }, 'ghost'));
+        }
+      });
     },
     keepalive: function (c, up) {
       var ch = chip('Not allowed yet', 'Allowed to run in the background');
@@ -321,24 +394,41 @@ if (typeof module !== 'undefined') module.exports = GuideLogic;
   function showStarting() {
     clearInterval(ticker);
     pips.innerHTML = '';
-    var c = h('div', { class: 'card' });
-    var dots = h('div', { class: 'note' }, 'Starting your editor');
+    var c = h('div', { class: 'card' }), panel = livePanel(), t0 = Date.now();
     var tip = h('div', { class: 'note' }), more = h('div', {});
-    c.append(h('div', { class: 'sp' }), art(SVG.logo, 'pulse'), h('h1', {}, 'Starting your editor'), dots, tip, more, h('div', { class: 'sp' }));
+    more.append(btn('Watch progress in Termux', function () { N.openTermux(); }, 'ghost'));
+    c.append(h('div', { class: 'sp' }), art(SVG.logo, 'pulse'), h('h1', {}, 'Starting your editor'), panel.el, tip, h('div', { class: 'sp' }), more);
     stage.innerHTML = '';
     stage.append(c);
-    var n = 0, sec = 0;
+    panel.update(readStatus(), 0);
+    var sec = 0;
     ticker = setInterval(function () {
-      n = (n + 1) % 4; sec++;
-      dots.textContent = 'Starting your editor' + new Array(n + 1).join('.');
-      if (sec === 10) tip.textContent = 'After an update this installs things first and can take a few minutes.';
-      if (sec === 25 && !more.firstChild) more.append(btn('Watch progress in Termux', function () { N.openTermux(); }, 'ghost'));
+      sec = (Date.now() - t0) / 1000 * (FAST ? 100 : 1);
+      panel.update(readStatus(), sec);
+      if (sec > 10) tip.textContent = 'The first start, or the first start after an update, installs things first and can take a few minutes.';
     }, FAST ? 15 : 600);
   }
   function showProblem() {
     clearInterval(ticker);
     pips.innerHTML = '';
-    var c = h('div', { class: 'card' });
+    var c = h('div', { class: 'card' }), status = readStatus();
+    if (status.error) {
+      var box = h('div', { class: 'logbox bad' }, (status.lines || []).join('\n'));
+      c.append(art(SVG.warn), h('h1', {}, 'Setup stopped'), h('div', { class: 'errtitle' }, status.error),
+        status.hint ? h('p', { class: 'lead' }, status.hint) : null, box,
+        status.fix ? h('div', { class: 'box' }, status.fix) : null,
+        status.fix ? btn('Copy fix command', function () { N.copy(status.fix); this.firstChild.textContent = 'Copied. Paste it in Termux'; }) : null,
+        h('div', { class: 'note' }, 'Stopped at ' + (status.pct || 0) + '%' + (status.step ? ' while: ' + status.step : '')),
+        h('div', { class: 'sp' }),
+        btn('Try again', function () { N.retry(); showStarting(); }),
+        btn('Copy error details', function () { N.copy(L.errorReport(status)); this.firstChild.textContent = 'Copied'; }, 'ghost'),
+        btn('Open Termux', function () { N.openTermux(); }, 'ghost'),
+        btn('Run the guide again', function () { N.resetGuide(); location.hash = ''; boot(); }, 'text'));
+      stage.innerHTML = '';
+      stage.append(c);
+      setTimeout(function () { box.scrollTop = box.scrollHeight; }, 0);
+      return;
+    }
     c.append(art(SVG.warn), h('h1', {}, 'The backend did not start'),
       h('ol', { class: 'todo' }, h('li', {}, 'Is Termux installed and allowed to run commands from other apps?'), h('li', {}, 'Open Termux and look at the end of nvgui-bridge.log and nvgui-setup.log in the home folder.'), h('li', {}, 'Check that your phone is online. The first start downloads the editor.')),
       h('div', { class: 'sp' }),

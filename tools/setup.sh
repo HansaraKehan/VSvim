@@ -30,9 +30,9 @@ nvim_ok() {
 if [ "${NVGUI_SETUP_LIB:-}" = 1 ]; then return 0 2>/dev/null || exit 0; fi
 
 if is_termux; then
-  say "Installing packages with pkg"
-  pkg update -y
-  pkg install -y nodejs neovim git python curl tar
+  say "Checking and installing Termux packages"
+  # Installs only what is missing, repairs packages that do not run and shows the output as it happens.
+  bash "$HERE/tools/app-assets/termux/bootstrap.sh" packages || { echo "Package setup failed. See ~/nvgui-setup.log"; exit 1; }
 elif command -v apt-get >/dev/null 2>&1; then
   say "Installing packages with apt"
   as_root apt-get update
@@ -44,7 +44,7 @@ fi
 
 if ! nvim_ok; then
   if is_termux; then
-    echo "Neovim is older than 0.10. Run: pkg upgrade -y"
+    echo "Neovim is older than 0.10. Run: apt update && apt full-upgrade -y"
   else
     say "Downloading a current Neovim (the system one is missing or too old)"
     case "$(uname -m)" in

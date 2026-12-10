@@ -1,4 +1,19 @@
-## What's new in 0.5.0
+## What's new in 0.5.1
+
+Fixes the Termux setup that got stuck at about 90% and failed on phones with half-upgraded Termux packages.
+
+- **Real progress.** The setup screen and the starting screen now show what Termux is doing: a progress bar that follows the real steps, the current step, and the last lines of output.
+- **Errors show in the app.** If a step fails, the app stops at once and shows what failed, a plain explanation for common causes (no internet, no storage, an outdated Termux), the last lines of output, and Copy error details and Try again buttons.
+- **You can watch it in Termux.** On the first start, after an update, and after a failure, the setup runs in a visible Termux window that prints everything as it happens. The full log is `~/nvgui-setup.log`.
+- **Checks before installing.** It looks at what is already installed (curl, tar, git, Node.js, npm, Python, Neovim 0.10 or newer), skips what works, and does not touch the package manager at all when everything is fine.
+- **Repairs broken Termux packages.** Errors like `CANNOT LINK EXECUTABLE "curl": cannot locate symbol "SSL_set_quic_tls_early_data_enabled"` or `library "libicui18n.so.79" not found` mean Termux was only partly upgraded. The setup now runs a full upgrade, finishes interrupted installs, picks a mirror when none is selected, tries other mirrors if one is down, and never waits on a prompt.
+- **A setup that got stuck no longer blocks the next one.** The new run stops the old one first.
+- The setup screen no longer shows the word "null" above the progress bar.
+
+### Upgrading
+Install the new APK and open it. Tap Try again if the setup screen shows an error. If you were stuck before, you can close all Termux sessions first (the app now does this part itself).
+
+## Earlier: 0.5.0
 
 Easier setup, a backend that runs itself, and more control over how code looks.
 
