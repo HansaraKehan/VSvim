@@ -1,3 +1,8 @@
+## What's new in 0.5.6
+
+- **Fixed setup freezing at 96%.** The Termux script stopped the old backend with a pattern that also matched the script itself, so it killed itself right before starting the new backend. It now stops only the old backend.
+- When Termux cannot find github.com, it now says what to check (internet, VPN, Private DNS).
+
 ## What's new in 0.5.5
 
 - **Updates now actually reach the editor.** Before, if an older backend was still running in Termux, the app reused it and none of the new features showed up. The app now checks the running backend's version, stops an old one and starts the new one, downloading it first. Termux shows this happening.

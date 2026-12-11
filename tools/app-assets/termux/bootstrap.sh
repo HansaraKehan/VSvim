@@ -380,6 +380,9 @@ fetch_backend() {
   rm -f "$tmp"
   if [ -f "$dir/bridge/server.js" ]; then
     note "The download failed. Using the backend that is already here (version ${have:-unknown}, the app is $VERSION). New features will be missing until the download works."
+    if grep -q "Could not resolve" "$TAIL" 2>/dev/null; then
+      note "Termux cannot find github.com. Check that the phone is online. If you use a VPN or Private DNS, switch it off or set Private DNS to Automatic, then press Try again in the app."
+    fi
     emit hint "100" "Could not download backend $VERSION from github.com/$REPO releases. Running version ${have:-unknown}."
     return 0
   fi
@@ -408,7 +411,8 @@ start_backend() {
   note "Starting. You can switch back to the app now. Leave Termux running."
   cd "$HOME/nvgui/bridge" || fail "The backend folder is missing"
   # An older backend may still be running. Stop it so this one can use the port.
-  pkill -f "node server.js" 2>/dev/null || true
+  # Anchored on purpose: this script's own text contains "node server.js", and an unanchored pattern would kill it.
+  pkill -f '^node server\.js$' 2>/dev/null || true
   sleep 1
   NVGUI_TOKEN="$TOKEN" NVGUI_IDLE_MINUTES="$IDLE" NVGUI_ROOT="$PROJECT" \
     node server.js < /dev/null 2>&1 | tee -a "$BRIDGE_LOG"
