@@ -1,3 +1,8 @@
+## What's new in 0.5.5
+
+- **Updates now actually reach the editor.** Before, if an older backend was still running in Termux, the app reused it and none of the new features showed up. The app now checks the running backend's version, stops an old one and starts the new one, downloading it first. Termux shows this happening.
+- Everything from 0.5.4 (Run in the Terminal panel, split tab bars, Copilot helper download with permission, unselectable interface text) now takes effect after this update.
+
 ## What's new in 0.5.4
 
 - **Run File now uses the Terminal panel** (Run button, Ctrl+F5, Run menu). The output shows there with the exit code, instead of in a separate editor window. It picks whichever compiler exists (g++, clang++, gcc, clang), and works for Python, JavaScript, TypeScript, shell, C, C++, Go, Java, Rust, Ruby, PHP and Perl.

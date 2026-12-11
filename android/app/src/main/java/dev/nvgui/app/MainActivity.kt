@@ -23,10 +23,12 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URL
 import java.security.SecureRandom
 
 private const val PORT = 7681
@@ -116,6 +118,12 @@ class MainActivity : Activity() {
         showGuide("starting")
         Thread {
             var up = isUp()
+            if (up && backendVersion() != BuildConfig.VERSION_NAME) {
+                // An older backend is still running in Termux, so the editor would show the old version. Stop it and update.
+                stopBackend()
+                up = isUp()
+                prefs.edit().putString("setupVersion", "").apply()
+            }
             if (!up) {
                 if (!startBackendIntent()) {
                     setStatusError(
@@ -267,6 +275,37 @@ class MainActivity : Activity() {
         true
     } catch (e: Exception) {
         false
+    }
+
+    // The version of the backend that is running in Termux, or null if it is too old to say.
+    private fun backendVersion(): String? = try {
+        val c = URL("http://127.0.0.1:$PORT/version").openConnection() as HttpURLConnection
+        c.connectTimeout = 1500
+        c.readTimeout = 1500
+        val body = c.inputStream.bufferedReader().use { it.readText() }
+        JSONObject(body).optString("version", "").ifEmpty { null }
+    } catch (e: Exception) {
+        null
+    }
+
+    // Asks the running backend to stop, then waits a few seconds for the port to close.
+    private fun stopBackend() {
+        try {
+            val c = URL("http://127.0.0.1:$PORT/api/shutdown").openConnection() as HttpURLConnection
+            c.requestMethod = "POST"
+            c.connectTimeout = 1500
+            c.readTimeout = 1500
+            c.setRequestProperty("x-token", tokenOrNew())
+            c.doOutput = true
+            c.outputStream.use { it.write("{}".toByteArray()) }
+            c.responseCode
+        } catch (e: Exception) {
+            // Falls through: the Termux script also stops an old backend before it starts the new one.
+        }
+        for (i in 0 until 20) {
+            if (!isUp()) return
+            Thread.sleep(250)
+        }
     }
 
     private fun repo(): String {

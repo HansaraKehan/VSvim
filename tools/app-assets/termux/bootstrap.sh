@@ -379,7 +379,8 @@ fetch_backend() {
   fi
   rm -f "$tmp"
   if [ -f "$dir/bridge/server.js" ]; then
-    note "The download failed. Using the backend that is already here."
+    note "The download failed. Using the backend that is already here (version ${have:-unknown}, the app is $VERSION). New features will be missing until the download works."
+    emit hint "100" "Could not download backend $VERSION from github.com/$REPO releases. Running version ${have:-unknown}."
     return 0
   fi
   fail "Could not download the editor backend" \
@@ -406,6 +407,9 @@ start_backend() {
   progress 96 "Starting the editor backend"
   note "Starting. You can switch back to the app now. Leave Termux running."
   cd "$HOME/nvgui/bridge" || fail "The backend folder is missing"
+  # An older backend may still be running. Stop it so this one can use the port.
+  pkill -f "node server.js" 2>/dev/null || true
+  sleep 1
   NVGUI_TOKEN="$TOKEN" NVGUI_IDLE_MINUTES="$IDLE" NVGUI_ROOT="$PROJECT" \
     node server.js < /dev/null 2>&1 | tee -a "$BRIDGE_LOG"
   note "The backend stopped."

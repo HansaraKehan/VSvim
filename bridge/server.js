@@ -110,6 +110,7 @@ const server = http.createServer((req, res) => {
     if (!tokenOk(req.headers['x-token'])) { res.writeHead(401); return res.end('unauthorized'); }
     return api(req, res, u);
   }
+  if (p === '/version') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ version: require('./package.json').version })); }
   if (p.startsWith('/codicon/')) return serve(ICONS, p.slice('/codicon/'.length), res);
   if (XTERM[p]) return serve(path.dirname(XTERM[p]), path.basename(XTERM[p]), res);
   serve(WEB, p === '/' ? 'index.html' : p.slice(1), res);
