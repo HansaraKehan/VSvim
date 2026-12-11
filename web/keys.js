@@ -11,7 +11,7 @@ export const DEFAULT_KEYS = [
   ['ctrl+shift+d', 'workbench.view.debug'], ['ctrl+shift+x', 'workbench.view.extensions'],
   ['ctrl+shift+m', 'workbench.actions.view.problems'], ['ctrl+shift+u', 'workbench.action.output.toggleOutput'],
   ['ctrl+shift+y', 'workbench.debug.action.toggleRepl'],
-  ['ctrl+s', 'workbench.action.files.save'], ['ctrl+shift+s', 'workbench.action.files.saveAs'], ['ctrl+k s', 'workbench.action.files.saveAll'],
+  ['ctrl+s', 'workbench.action.files.save'], ['ctrl+shift+s', 'workbench.action.files.saveAs'], ['ctrl+k s', 'workbench.action.files.saveAll'], ['ctrl+k ctrl+o', 'workbench.action.files.openFolder'],
   ['ctrl+n', 'workbench.action.files.newUntitledFile'], ['ctrl+o', 'workbench.action.files.openFile'],
   ['ctrl+w', 'workbench.action.closeActiveEditor'], ['ctrl+f4', 'workbench.action.closeActiveEditor'],
   ['ctrl+pagedown', 'workbench.action.nextEditor'], ['ctrl+pageup', 'workbench.action.previousEditor'],

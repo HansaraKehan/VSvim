@@ -10,7 +10,7 @@ let family = 'Consolas, \"Courier New\"' + FALLBACK;
 let weight = 'normal', stroke = 0;
 let lineHeight = 0, cursorStyle = 'line', cursorBlinking = 'blink', vscodeMode = true;
 let interceptor = null;
-export const hooks = { fontStep: null };
+export const hooks = { fontStep: null, longPress: null, scrolled: null };
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -321,31 +321,84 @@ function mouse(button, action, x, y) {
   const col = Math.max(0, Math.min(cols - 1, Math.floor((x - r.left) / cw)));
   notify('nvim_input_mouse', [button, action, '', 0, row, col]);
 }
-let tp = null;
+// Finger movement is multiplied so a short swipe moves a useful distance, and a flick keeps going (momentum).
+// One wheel notch scrolls 3 lines in Neovim (the 'mousescroll' default).
+const SCROLL_GAIN = 2.2;
+let tp = null, scrollAcc = 0, fling = 0;
+function scrollPx(px, x, y) {
+  scrollAcc += px * SCROLL_GAIN;
+  const step = ch * 3;
+  let n = 0;
+  while (Math.abs(scrollAcc) >= step && n < 8) {
+    const up = scrollAcc > 0;
+    mouse('wheel', up ? 'up' : 'down', x, y);
+    scrollAcc -= up ? step : -step;
+    n++;
+  }
+  if (n === 8) scrollAcc = 0;
+  if (n && hooks.scrolled) hooks.scrolled();
+}
+function stopFling() { if (fling) { cancelAnimationFrame(fling); fling = 0; } }
+function startFling(v, x, y) {
+  // v: pixels per millisecond, the speed of the finger when it lifted
+  let last = performance.now();
+  const frame = (now) => {
+    const dt = Math.min(48, now - last); last = now;
+    scrollPx(v * dt, x, y);
+    v *= Math.pow(0.94, dt / 16);
+    if (Math.abs(v) > 0.04) fling = requestAnimationFrame(frame); else fling = 0;
+  };
+  fling = requestAnimationFrame(frame);
+}
 stage.addEventListener('touchstart', (e) => {
+  stopFling();
   const t = e.touches[0];
-  tp = { x: t.clientX, y: t.clientY, ly: t.clientY, acc: 0, moved: false, t: Date.now() };
+  tp = { x: t.clientX, y: t.clientY, ly: t.clientY, moved: false, long: false, t: Date.now(), samples: [[performance.now(), t.clientY]] };
+  scrollAcc = 0;
+  // Press and hold: put the cursor there and offer Paste, Copy, Cut and Select All.
+  const press = tp;
+  press.timer = setTimeout(() => {
+    if (tp !== press || press.moved || !hooks.longPress) return;
+    press.long = true;
+    mouse('left', 'press', press.x, press.y);
+    mouse('left', 'release', press.x, press.y);
+    try { if (navigator.vibrate) navigator.vibrate(15); } catch (err) { /* not supported */ }
+    hooks.longPress(press.x, press.y);
+  }, 550);
 }, { passive: true });
 stage.addEventListener('touchmove', (e) => {
   if (!tp) return;
   e.preventDefault();
-  const t = e.touches[0], step = ch * 3;
-  tp.acc += t.clientY - tp.ly; tp.ly = t.clientY;
-  if (Math.abs(t.clientY - tp.y) > 10) tp.moved = true;
-  while (Math.abs(tp.acc) >= step) {
-    const up = tp.acc > 0;
-    mouse('wheel', up ? 'up' : 'down', tp.x, tp.y);
-    tp.acc -= up ? step : -step;
-  }
+  const t = e.touches[0];
+  if (Math.abs(t.clientY - tp.y) > 10) { tp.moved = true; clearTimeout(tp.timer); }
+  if (tp.moved) scrollPx(t.clientY - tp.ly, tp.x, tp.y);
+  tp.ly = t.clientY;
+  const now = performance.now();
+  tp.samples.push([now, t.clientY]);
+  while (tp.samples.length > 2 && now - tp.samples[0][0] > 100) tp.samples.shift();
 }, { passive: false });
-stage.addEventListener('touchend', () => {
-  if (tp && !tp.moved && Date.now() - tp.t < 500) {
+stage.addEventListener('touchend', (e) => {
+  if (tp) clearTimeout(tp.timer);
+  if (tp && tp.long) {
+    if (e.cancelable) e.preventDefault();
+  } else if (tp && !tp.moved && Date.now() - tp.t < 500) {
     mouse('left', 'press', tp.x, tp.y);
     mouse('left', 'release', tp.x, tp.y);
+    // Without this the browser sends a mouse click next, which moves focus off the keyboard input and hides the keyboard.
+    if (e.cancelable) e.preventDefault();
     ta.focus();
+  } else if (tp && tp.moved && tp.samples.length > 1) {
+    const f = tp.samples[0], l = tp.samples[tp.samples.length - 1];
+    const v = (l[1] - f[1]) / Math.max(1, l[0] - f[0]);
+    if (Math.abs(v) > 0.25 && performance.now() - l[0] < 80) startFling(v, tp.x, tp.y);
   }
   tp = null;
 });
+stage.addEventListener('touchcancel', () => { if (tp) clearTimeout(tp.timer); tp = null; });
+// No system text menu or magnifier on the canvas: the editor shows its own menu on a long press.
+stage.addEventListener('contextmenu', (e) => e.preventDefault());
+// A mouse or pen: keep the keyboard input focused when the editor is clicked.
+stage.addEventListener('mousedown', (e) => { e.preventDefault(); ta.focus(); });
 
 // ---- extra keys row ----
 const setFont = (n) => { if (hooks.fontStep) hooks.fontStep(n); };
@@ -393,4 +446,5 @@ export function configureGrid(o) {
 }
 export const setKeyInterceptor = (fn) => { interceptor = fn; };
 export const focusEditor = () => ta.focus();
+export const gridMetrics = () => ({ cw, ch });
 export const fontPixels = () => fontPx;

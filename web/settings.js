@@ -30,6 +30,7 @@ export const DEFS = [
   D('editor.renderLineHighlight', 'enum', 'line', TE, 'Display', 'Controls how the current line is highlighted.', { enum: ['none', 'gutter', 'line', 'all'] }),
   D('editor.rulers', 'array', [], TE, 'Display', 'Vertical rulers drawn after a number of columns, for example 80, 120.'),
   D('editor.matchBrackets', 'enum', 'always', TE, 'Display', 'Highlight matching brackets.', { enum: ['always', 'near', 'never'] }),
+  D('nvgui.overviewRuler', 'boolean', true, TE, 'Display', 'Show the position bar on the right edge of the editor. It shows where you are in the file, marks errors and warnings, and can be dragged to jump.'),
   D('editor.minimap.enabled', 'boolean', true, TE, 'Display', 'Controls whether the minimap is shown.', N),
   D('editor.scrollBeyondLastLine', 'boolean', true, TE, 'Display', 'Controls whether the editor scrolls beyond the last line.', N),
   D('editor.smoothScrolling', 'boolean', false, TE, 'Display', 'Animate scrolling.', N),

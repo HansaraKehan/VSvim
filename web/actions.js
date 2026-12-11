@@ -60,7 +60,5 @@ export const ACTIONS = [
   { id: 'dbg-restart', title: 'Restart debugging', description: 'Stop and start the debug session again', icon: 'debug-restart', lua: dap('restart()') },
   { id: 'dbg-stop', title: 'Stop debugging', description: 'End the debug session', icon: 'debug-stop', lua: dap('terminate()') },
   { id: 'diff-close', title: 'Close diff view', description: 'Leave the side-by-side comparison with the last commit', icon: 'close', lua: "require('nvgui.git').close_diff()" },
-  { id: 'copilot-auth', title: 'Copilot: sign in', description: 'Sign in to GitHub Copilot (a code and a link appear at the bottom)', icon: 'github', ex: 'Copilot auth' },
-  { id: 'copilot-chat', title: 'Copilot: open chat', description: 'Ask Copilot about your code', icon: 'comment-discussion', ex: 'CopilotChat' },
   { id: 'claude', title: 'Open Claude Code', description: 'Start Claude Code in a panel at the bottom', icon: 'sparkle', ex: 'botright 18new | terminal claude' },
 ];

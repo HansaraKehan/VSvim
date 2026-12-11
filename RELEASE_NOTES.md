@@ -1,3 +1,20 @@
+## What's new in 0.5.3
+
+- **Copilot panel.** New Copilot icon in the side bar (also Show Copilot in the View menu). Install Copilot and Copilot Chat with one tap, sign in with GitHub (a big copyable code, Copy code, Open GitHub, and the panel updates when you approve), turn suggestions on or off, sign out, and chat. Copilot now uses its Node.js server, which is what works on Termux. Needs Node 22 or newer, plus curl and unzip, which the installer adds.
+- **Typing and paste.** The keyboard no longer closes right after it opens. Long-press in the editor for Paste, Copy, Cut, Select All, Show Keyboard and Command Palette. Paste reads the real Android clipboard.
+- **Terminal.** The terminal fits its panel again, the top row is visible, the terminal 1 and 2 buttons no longer overlap, and the resize handles are bigger and easier to grab.
+- **Scrolling.** About 2.5 times faster, with momentum on flicks.
+- **Position bar.** A VS Code style bar at the right edge of the editor shows where you are, with marks for errors, warnings and the cursor. Drag it to jump. Setting: nvgui.overviewRuler.
+- **Split view.** Press and hold a tab, then drag it to an edge of the editor to split there, or to the middle to open it in that window.
+
+## What's new in 0.5.2
+
+Open folders anywhere on your phone.
+
+- **File, Open Folder...** now works (also Ctrl+K Ctrl+O). A folder picker shows the folders in Termux and, once allowed, your phone's storage, with shortcuts for Home, Phone storage, Downloads, Documents and DCIM. You can also type a path. Unsaved files are saved first, the editor restarts in the new folder, and the app remembers it as the project folder.
+- **Asks for access by itself.** If Termux cannot see your phone's files, the picker asks Termux for permission automatically: Termux opens, runs `termux-setup-storage` and shows Android's "allow files and media" dialog. Tap Allow, come back, and the picker fills in without any further steps.
+- Shared storage does not support symlinks or executable files, so keep node projects in Termux's home and use phone storage for plain files.
+
 ## What's new in 0.5.1
 
 Fixes the Termux setup that got stuck at about 90% and failed on phones with half-upgraded Termux packages.

@@ -3,7 +3,7 @@
 export const MAX_PANES = 4;
 export const DOCKS = ['left', 'right', 'top', 'bottom'];
 export const VIEW_KIND = {
-  explorer: 'side', search: 'side', scm: 'side', debug: 'side', extensions: 'side', commands: 'side',
+  explorer: 'side', search: 'side', scm: 'side', debug: 'side', extensions: 'side', copilot: 'side', commands: 'side',
   problems: 'panel', output: 'panel', 'debug-console': 'panel', terminal: 'panel',
 };
 export const kindOf = (dock) => (dock === 'left' || dock === 'right' ? 'side' : 'panel');
@@ -18,7 +18,7 @@ export function defaultLayout(narrow) {
       bottom: { visible: false, size: 220, dir: 'row', active: 0, panes: [{ view: 'problems', frac: 1 }] },
     },
     pins: {
-      side: ['explorer', 'search', 'scm', 'debug', 'extensions', 'commands'],
+      side: ['explorer', 'search', 'scm', 'debug', 'extensions', 'copilot', 'commands'],
       panel: ['problems', 'output', 'debug-console', 'terminal'],
     },
     maximized: null,
@@ -45,6 +45,10 @@ export function normalize(input, known) {
   for (const s of ['side', 'panel']) {
     const list = Array.isArray(L.pins[s]) ? L.pins[s] : [];
     L.pins[s] = list.filter((v, i) => ok(v) && list.indexOf(v) === i);
+  }
+  if ((L.v | 0) < 2) {
+    L.v = 2;
+    if (ok('copilot') && !L.pins.side.includes('copilot')) { const at = L.pins.side.indexOf('commands'); L.pins.side.splice(at < 0 ? L.pins.side.length : at, 0, 'copilot'); }
   }
   if (L.maximized && !(L.docks[L.maximized] && L.docks[L.maximized].visible)) L.maximized = null;
   return L;

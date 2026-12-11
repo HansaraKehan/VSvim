@@ -68,13 +68,17 @@ export function createWorkbench(cb) {
     window.addEventListener('pointercancel', up);
   }
 
+  // The largest size a dock may have: the editor keeps room for its tab row and a few lines.
+  function limit(horizontal, wb) {
+    return Math.max(100, Math.round((horizontal ? wb.width - 140 : wb.height - 190)));
+  }
   function dockResizer(id) {
     const h = el('div', 'dsplit dsplit-' + id);
     h.onpointerdown = (e) => {
       const d = L.docks[id], dom = $('dock-' + id), wb = $('wb').getBoundingClientRect();
       const horizontal = id === 'left' || id === 'right';
       const sign = id === 'left' || id === 'top' ? 1 : -1;
-      const start = d.size, max = Math.round((horizontal ? wb.width : wb.height) * 0.85);
+      const max = limit(horizontal, wb), start = Math.min(d.size, max);
       let size = start;
       track(e, (dx, dy) => {
         size = Math.max(100, Math.min(max, start + sign * (horizontal ? dx : dy)));
@@ -272,8 +276,9 @@ export function createWorkbench(cb) {
     dom.hidden = !shown;
     dom.className = 'dock dock-' + id + ' ' + kind + (auto ? ' ah ah-' + id : '') + (L.maximized === id ? ' max' : '');
     const horizontal = id === 'left' || id === 'right';
-    dom.style.width = horizontal ? d.size + 'px' : '';
-    dom.style.height = horizontal ? '' : d.size + 'px';
+    const cap = limit(horizontal, $('wb').getBoundingClientRect());
+    dom.style.width = horizontal ? Math.min(d.size, cap) + 'px' : '';
+    dom.style.height = horizontal ? '' : Math.min(d.size, cap) + 'px';
     dom.innerHTML = '';
     if (!shown) return;
 

@@ -20,7 +20,7 @@ const WEB = path.join(__dirname, '..', 'web');
 const NVIM_DIR = path.join(__dirname, '..', 'nvim');
 const ICONS = path.join(__dirname, 'node_modules', '@vscode', 'codicons', 'dist');
 // The app starts the bridge with its own token and project folder; started by hand it uses the folder you are in.
-const ROOT = process.env.NVGUI_ROOT && fs.existsSync(process.env.NVGUI_ROOT) ? process.env.NVGUI_ROOT : process.cwd();
+let ROOT = process.env.NVGUI_ROOT && fs.existsSync(process.env.NVGUI_ROOT) ? process.env.NVGUI_ROOT : process.cwd();
 const term = require('./term');
 const NM = path.join(__dirname, 'node_modules');
 const XTERM = {
@@ -34,6 +34,7 @@ let conns = 0, lastSeen = Date.now();
 const touch = () => { lastSeen = Date.now(); };
 const api = createApi(ROOT, {
   restartNvim: () => { if (nvim) nvim.kill(); },
+  setRoot: (p) => { ROOT = p; if (nvim) nvim.kill(); },
   getIdle: () => idleMin,
   setIdle: (m) => { idleMin = Math.max(0, Number(m) || 0); touch(); },
   shutdown: () => setTimeout(() => shutdown('requested'), 100),

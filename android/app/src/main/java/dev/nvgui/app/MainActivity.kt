@@ -311,6 +311,12 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             return false
         }
+        return sendToTermux(args, visible)
+    }
+
+    // Runs bash with these arguments in Termux. visible: show the output in a Termux terminal session (otherwise it
+    // runs in the background and prints nothing).
+    private fun sendToTermux(args: Array<String>, visible: Boolean): Boolean {
         val intent = Intent()
         intent.setClassName("com.termux", "com.termux.app.RunCommandService")
         intent.action = "com.termux.RUN_COMMAND"
@@ -326,6 +332,19 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             false
         }
+    }
+
+    // Asks Android to let Termux see the phone's files (termux-setup-storage) so folders outside Termux can be opened.
+    // The Android permission dialog belongs to Termux, so Termux is brought to the front to show it.
+    private fun grantStorageAccess(): Boolean {
+        if (!termuxInstalled()) return false
+        val script = "termux-setup-storage; " +
+            "for i in \$(seq 1 90); do ls /storage/emulated/0 >/dev/null 2>&1 && break; sleep 1; done; " +
+            "if ls /storage/emulated/0 >/dev/null 2>&1; then echo; echo 'Phone files are available now. Go back to Nvim GUI.'; " +
+            "else echo; echo 'Not allowed yet. Open Android Settings, Apps, Termux, Permissions, Files and media (or Storage) and allow it.'; fi; sleep 6"
+        if (!sendToTermux(arrayOf("-c", script), true)) return false
+        packageManager.getLaunchIntentForPackage("com.termux")?.let { startActivity(it) }
+        return true
     }
 
     private fun applyStatusBar(hidden: Boolean) {
@@ -391,6 +410,16 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun setupStatus(): String = statusJson()
 
+        // Lets Termux see the phone's files, for Open Folder. Returns false when Termux cannot be reached.
+        @JavascriptInterface
+        fun grantStorage(): Boolean {
+            var ok = false
+            val latch = java.util.concurrent.CountDownLatch(1)
+            runOnUiThread { ok = grantStorageAccess(); latch.countDown() }
+            latch.await(3, java.util.concurrent.TimeUnit.SECONDS)
+            return ok
+        }
+
         @JavascriptInterface
         fun requestTermuxPermission() {
             runOnUiThread { if (Build.VERSION.SDK_INT >= 23) requestPermissions(arrayOf(TERMUX_PERMISSION), 77) }
@@ -413,6 +442,25 @@ class MainActivity : Activity() {
                     Toast.makeText(this@MainActivity, "Could not open the link", Toast.LENGTH_SHORT).show()
                 }
             }
+        }
+
+        // The text on the system clipboard, for Paste in the editor.
+        @JavascriptInterface
+        fun getClipboard(): String {
+            var out = ""
+            val latch = java.util.concurrent.CountDownLatch(1)
+            runOnUiThread {
+                try {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val clip = cm.primaryClip
+                    if (clip != null && clip.itemCount > 0) out = clip.getItemAt(0).coerceToText(this@MainActivity).toString()
+                } catch (e: Exception) {
+                    out = ""
+                }
+                latch.countDown()
+            }
+            latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+            return out
         }
 
         @JavascriptInterface

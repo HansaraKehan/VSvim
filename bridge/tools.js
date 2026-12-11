@@ -122,7 +122,9 @@ const TOOLS = [
     hint: 'The installed gdb is older than version 14, which cannot be used for debugging here. Install the lldb debugger instead.' },
 
   { id: 'ai-copilot', group: 'AI', title: 'Copilot suggestions', description: 'Inline code suggestions as you type (needs a Copilot plan)',
-    check: () => hasDir('copilot.lua'), steps: () => [clone('zbirenbaum/copilot.lua', 'copilot.lua')] },
+    check: () => hasDir('copilot.lua'),
+    steps: () => [...(hasBin('unzip') ? [] : sys({ termux: ['unzip'], apt: ['unzip'] })), ...(hasBin('curl') ? [] : sys({ termux: ['curl'], apt: ['curl'] })),
+      ...(hasBin('node') ? [] : sys({ termux: ['nodejs'], apt: [['nodejs', 'npm'], 'npm'] })), clone('zbirenbaum/copilot.lua', 'copilot.lua')] },
   { id: 'ai-chat', group: 'AI', title: 'Copilot Chat', description: 'Ask Copilot questions about your code',
     check: () => hasDir('CopilotChat.nvim') && hasDir('plenary.nvim'),
     steps: () => [clone('nvim-lua/plenary.nvim', 'plenary.nvim'), clone('CopilotC-Nvim/CopilotChat.nvim', 'CopilotChat.nvim')] },

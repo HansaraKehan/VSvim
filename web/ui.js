@@ -1,6 +1,6 @@
 // The interface around the editor: settings, shortcuts, menus, command palette, tabs, status bar and the workbench.
 import { on, isOpen, call, cmd, lua, api } from './rpc.js';
-import { configureGrid, setKeyInterceptor, focusEditor, hooks } from './app.js';
+import { configureGrid, setKeyInterceptor, focusEditor, hooks, gridMetrics } from './app.js';
 import { createSettings, parseJsonc, DEFS } from './settings.js';
 import { createKeymap, chordFromEvent, normalizeKey, label as keyLabel } from './keys.js';
 import { COMMANDS } from './commands-data.js';
@@ -15,6 +15,8 @@ import { tabsFrom, baseName, fuzzy, prettyKey, languageName, crumbs } from './lo
 import { $, esc, ic, btn, el, toast, fail, dialog, popupMenu, closePopup } from './util.js';
 import { S, bus } from './state.js';
 import { runSpec, GOTO_LUA } from './exec.js';
+import { createOverview } from './overview.js';
+import { attachTabDrag, tabDragJustEnded } from './tabdrag.js';
 
 const VERSION = '0.4.0';
 const store = {
@@ -124,9 +126,11 @@ function renderTabs() {
     const t = el('div', 'tab' + (active ? ' active' : ''),
       '<span>' + esc(baseName(b.name)) + '</span>' + (active && S.st.mod ? '<i class="dot"></i>' : '<span class="x">' + ic('close') + '</span>'));
     t.onclick = (e) => {
+      if (tabDragJustEnded()) return;
       if (e.target.closest('.x')) { if (active) runCommand('workbench.action.closeActiveEditor'); else cmd('bdelete', b.id).catch(fail); }
       else if (!active) cmd('buffer', b.id).catch(fail);
     };
+    attachTabDrag(t, b.id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast });
     box.append(t);
     if (active) setTimeout(() => t.scrollIntoView({ inline: 'nearest', block: 'nearest' }), 0);
   }
@@ -179,6 +183,21 @@ $('s-prob').onclick = () => runCommand('workbench.actions.view.problems');
 $('s-pos').onclick = () => openPalette(':');
 bus.on('scm', () => { renderStatus(); wb.render(); });
 
+const overview = createOverview($('stage'), () => pollStatus());
+// While scrolling the bar follows quickly instead of waiting for the next regular check.
+let scrollPoll = 0;
+hooks.scrolled = () => { if (!scrollPoll) scrollPoll = setTimeout(() => { scrollPoll = 0; pollStatus(); }, 90); };
+// Press and hold in the editor: Paste, Copy, Cut and Select All next to the finger.
+hooks.longPress = (x, y) => popupMenu([
+  { label: 'Paste', run: () => runCommand('editor.action.clipboardPasteAction') },
+  { label: 'Copy', run: () => runCommand('editor.action.clipboardCopyAction') },
+  { label: 'Cut', run: () => runCommand('editor.action.clipboardCutAction') },
+  { label: 'Select All', run: () => runCommand('editor.action.selectAll') },
+  '-',
+  { label: 'Show Keyboard', run: () => focusEditor() },
+  { label: 'Command Palette...', run: () => openPalette('>') },
+], x, y);
+
 const STATUS_LUA = `
 local d = { 0, 0 }
 if vim.diagnostic.count then local c = vim.diagnostic.count(0); d = { c[1] or 0, c[2] or 0 } end
@@ -187,17 +206,30 @@ local gc = vim.lsp.get_clients or vim.lsp.get_active_clients
 local n = #gc({ bufnr = 0 })
 local dbg = 0
 if package.loaded['dap'] and require('dap').session() then dbg = 1 end
-return { p[1], p[2] + 1, d[1], d[2], vim.bo.filetype, vim.bo.modified and 1 or 0, dbg, n, vim.api.nvim_buf_get_name(0) }
+local marks = {}
+if vim.diagnostic.get then
+  for _, x in ipairs(vim.diagnostic.get(0)) do
+    if #marks >= 600 then break end
+    marks[#marks + 1] = x.lnum + 1
+    marks[#marks + 1] = x.severity
+  end
+end
+return { p[1], p[2] + 1, d[1], d[2], vim.bo.filetype, vim.bo.modified and 1 or 0, dbg, n, vim.api.nvim_buf_get_name(0), vim.fn.line('w0'), vim.fn.line('w$'), vim.fn.line('$'), marks }
 `;
+let polling = false;
 async function pollStatus() {
-  if (!isOpen() || document.hidden) return;
+  if (!isOpen() || document.hidden || polling) return;
+  polling = true;
   try {
     const r = await lua(STATUS_LUA);
     const before = S.st.mod + '|' + S.st.name;
     S.st = { line: r[0], col: r[1], err: r[2], warn: r[3], ft: r[4], mod: r[5], dbg: r[6], lsp: r[7], name: r[8] || '' };
     renderStatus();
+    overview.enable(get('nvgui.overviewRuler'));
+    overview.update({ top: r[9], bot: r[10], total: r[11], line: r[0], marks: r[12] || [] });
     if (before !== S.st.mod + '|' + S.st.name) renderTabs();
   } catch (e) { /* editor busy or a prompt is open */ }
+  polling = false;
 }
 
 // ---- command palette and quick open ----

@@ -148,7 +148,7 @@ if (typeof module !== 'undefined') module.exports = GuideLogic;
   var mock = false;
   if (!window.Native) {
     mock = true;
-    var ms = { termux: false, perm: false, battery: false, up: false, repo: 'you/nvgui', sdk: 34, version: '0.5.1', mode: '' }, t0 = 0;
+    var ms = { termux: false, perm: false, battery: false, up: false, repo: 'you/nvgui', sdk: 34, version: '0.5.3', mode: '' }, t0 = 0;
     var later = function (fn, sec) { setTimeout(fn, FAST ? 30 : sec * 1000); };
     window.Native = {
       state: function () { if (ms.run && !ms.runFail && (Date.now() - ms.run) / 1000 * (FAST ? 20 : 1) >= 14) ms.up = true; return JSON.stringify(ms); },

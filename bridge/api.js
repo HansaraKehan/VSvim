@@ -105,6 +105,46 @@ function createApi(root, hooks) {
         items.sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1));
         return json(res, 200, { root, path: rel, items });
       }
+      // Folder picker: lists the sub folders of any folder the backend can read (this is the whole phone storage once
+      // Termux has been allowed to access it). The token already gives a terminal, so this adds no new exposure.
+      if (req.method === 'GET' && p === '/api/dirs') {
+        const os = require('os');
+        const abs = path.resolve(u.searchParams.get('path') || root);
+        const SD = '/storage/emulated/0';
+        let storage = 'missing';
+        try { fs.readdirSync(SD); storage = 'ok'; } catch (e) { storage = e.code === 'ENOENT' ? 'missing' : 'denied'; }
+        const shortcuts = [{ label: 'Home', path: os.homedir() }];
+        if (storage === 'ok') {
+          for (const [label, sub] of [['Phone storage', ''], ['Downloads', 'Download'], ['Documents', 'Documents'], ['DCIM', 'DCIM']]) {
+            const full = sub ? path.join(SD, sub) : SD;
+            if (fs.existsSync(full)) shortcuts.push({ label, path: full });
+          }
+        }
+        let dirs = [], error = '';
+        try {
+          const ents = await fs.promises.readdir(abs, { withFileTypes: true });
+          for (const e of ents) {
+            if (e.name.startsWith('.')) continue;
+            let dir = e.isDirectory();
+            if (e.isSymbolicLink()) { try { dir = fs.statSync(path.join(abs, e.name)).isDirectory(); } catch (err) { dir = false; } }
+            if (dir) dirs.push(e.name);
+          }
+          dirs.sort((a, b) => a.localeCompare(b));
+        } catch (e) {
+          error = e.code === 'EACCES' || e.code === 'EPERM' ? 'denied' : e.code === 'ENOENT' ? 'missing' : e.message;
+        }
+        return json(res, 200, { path: abs, parent: abs === '/' ? null : path.dirname(abs), dirs, error, storage, shortcuts, root });
+      }
+      // Switches the project folder. The editor restarts in the new folder.
+      if (req.method === 'POST' && p === '/api/root') {
+        const b = await readBody(req);
+        const abs = path.resolve(String(b.path || ''));
+        if (!fs.statSync(abs).isDirectory()) throw new Error('That is not a folder');
+        fs.accessSync(abs, fs.constants.R_OK);
+        root = abs; top = null;
+        if (hooks.setRoot) hooks.setRoot(abs);
+        return json(res, 200, { ok: true, root: abs });
+      }
       if (req.method === 'GET' && p === '/api/config') {
         const name = u.searchParams.get('name');
         if (!CONFIGS[name]) throw new Error('unknown config');

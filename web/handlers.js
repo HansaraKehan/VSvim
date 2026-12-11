@@ -7,8 +7,11 @@ import { ACTIONS } from './actions.js';
 import { runSpec } from './exec.js';
 import { sideDocks } from './apply.js';
 import { VIEWS } from './views.js';
+import { pickFolder } from './folderpicker.js';
 
 async function writeClip(text) {
+  // The Android app copies through the system clipboard directly. Browsers block that API in a web view.
+  try { if (window.Native && window.Native.copy) { window.Native.copy(text); return true; } } catch (e) { /* fall back below */ }
   try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* fall back below */ }
   try {
     const t = document.createElement('textarea');
@@ -22,6 +25,7 @@ async function writeClip(text) {
   } catch (e) { return false; }
 }
 async function readClip() {
+  try { if (window.Native && window.Native.getClipboard) return String(window.Native.getClipboard() || ''); } catch (e) { /* fall back below */ }
   try { return await navigator.clipboard.readText(); } catch (e) { return null; }
 }
 
@@ -64,6 +68,17 @@ export function createHandlers(c) {
     async newFile() {
       const n = await dialog({ title: 'New File', placeholder: 'folder/name.ext', input: true, ok: 'Create' });
       if (n && n.trim()) cmd('edit', (S.rootAbs || '.') + '/' + n.trim()).catch(fail);
+    },
+    async openFolder() {
+      const p = await pickFolder(S.rootAbs || '');
+      if (!p) return;
+      await call('nvim_command', ['silent! wall']).catch(() => {});
+      try { await api('/api/root', { path: p }); } catch (e) { return fail(e); }
+      // Remember it for the next start of the backend, then reload so the explorer and editor use the new folder.
+      c.settings.set('nvgui.backend.projectFolder', p);
+      if (window.Native && window.Native.setBackendConfig) window.Native.setBackendConfig(!!c.settings.get('nvgui.backend.autoStart'), Math.round(c.settings.get('nvgui.backend.idleMinutes')), p);
+      toast('Opening ' + p);
+      setTimeout(() => location.reload(), 500);
     },
     async saveAs() {
       const n = await dialog({ title: 'Save As', placeholder: 'path/name.ext', input: true, ok: 'Save', value: '' });

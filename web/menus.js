@@ -5,7 +5,7 @@ const i = (label, command, extra) => Object.assign({ label, command }, extra || 
 export const MENUS = [
   { id: 'file', label: 'File', items: [
     i('New Text File', 'workbench.action.files.newUntitledFile'), i('New File...', 'explorer.newFile'), i('New Window', null), S,
-    i('Open File...', 'workbench.action.files.openFile'), i('Open Folder...', null), i('Open Workspace from File...', null), i('Open Recent', null), S,
+    i('Open File...', 'workbench.action.files.openFile'), i('Open Folder...', 'workbench.action.files.openFolder'), i('Open Workspace from File...', null), i('Open Recent', null), S,
     i('Save', 'workbench.action.files.save'), i('Save As...', 'workbench.action.files.saveAs'), i('Save All', 'workbench.action.files.saveAll'), S,
     i('Auto Save', 'workbench.action.toggleAutoSave'), i('Revert File', 'workbench.action.files.revert'), S,
     i('Close Editor', 'workbench.action.closeActiveEditor'), i('Close Folder', null), i('Close Window', null), S,
@@ -42,7 +42,7 @@ export const MENUS = [
       i('Split Right', 'workbench.action.splitEditor'), i('Split Down', 'workbench.action.splitEditorDown'), i('Close Group', 'workbench.action.closeEditorGroup'),
     ] }, S,
     i('Explorer', 'workbench.view.explorer'), i('Search', 'workbench.view.search'), i('Source Control', 'workbench.view.scm'),
-    i('Run', 'workbench.view.debug'), i('Extensions', 'workbench.view.extensions'), S,
+    i('Run', 'workbench.view.debug'), i('Extensions', 'workbench.view.extensions'), i('Copilot', 'workbench.view.copilot'), S,
     i('Problems', 'workbench.actions.view.problems'), i('Output', 'workbench.action.output.toggleOutput'),
     i('Debug Console', 'workbench.debug.action.toggleRepl'), i('Terminal', 'workbench.action.terminal.toggleTerminal'), S,
     i('Word Wrap', 'editor.action.toggleWordWrap'), i('Line Numbers', 'editor.action.toggleLineNumbers'),
