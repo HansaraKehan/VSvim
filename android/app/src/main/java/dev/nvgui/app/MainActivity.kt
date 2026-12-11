@@ -221,7 +221,16 @@ class MainActivity : Activity() {
                         Thread {
                             try {
                                 c.soTimeout = 60000
-                                c.use { it.getInputStream().bufferedReader().forEachLine { l -> onStatusLine(l) } }
+                                c.use {
+                                    val reader = it.getInputStream().bufferedReader()
+                                    val first = reader.readLine() ?: return@use
+                                    if (first.startsWith("GET ")) {
+                                        serveBackend(it, reader, first)
+                                    } else {
+                                        onStatusLine(first)
+                                        reader.forEachLine { l -> onStatusLine(l) }
+                                    }
+                                }
                             } catch (e: Exception) {
                                 // the sender went away
                             }
@@ -233,6 +242,31 @@ class MainActivity : Activity() {
             }.start()
         } catch (e: Exception) {
             // The port is taken. The app still works, it just cannot show live progress.
+        }
+    }
+
+    // Termux asks for the editor backend here (curl to 127.0.0.1), so setup does not depend on reaching github.com.
+    // The backend is packed inside the app, and it is always the version that matches this app.
+    private fun serveBackend(c: Socket, reader: java.io.BufferedReader, requestLine: String) {
+        while (true) {
+            val h = reader.readLine() ?: break
+            if (h.isEmpty()) break
+        }
+        val out = c.getOutputStream()
+        fun reply(code: String, body: ByteArray, type: String) {
+            out.write(("HTTP/1.0 $code\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n").toByteArray())
+            out.write(body)
+            out.flush()
+        }
+        if (!requestLine.contains("/backend.tar.gz") || !requestLine.contains("token=" + tokenOrNew())) {
+            reply("403 Forbidden", "no".toByteArray(), "text/plain")
+            return
+        }
+        try {
+            val bytes = assets.open("backend.tar.gz").use { it.readBytes() }
+            reply("200 OK", bytes, "application/gzip")
+        } catch (e: Exception) {
+            reply("404 Not Found", "This app has no bundled backend".toByteArray(), "text/plain")
         }
     }
 

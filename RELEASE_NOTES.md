@@ -1,3 +1,10 @@
+## What's new in 0.5.7
+
+- **The editor backend now comes inside the app.** Termux no longer needs to reach github.com to update it. The app hands the matching backend to Termux on the phone itself. Old backends are replaced automatically, and the editor packages already installed are kept.
+- **Connection repair.** If Termux cannot resolve github.com, setup tries other DNS servers and keeps the one that works. The Copilot panel has a Fix connection button next to Try download again.
+- **No more "Press ENTER" screens.** Long messages no longer stop and wait. If a prompt does appear, the app answers it, so files open and typing works again.
+- Holding a tab to drag it works again: long-press no longer opens a text or context menu on tabs.
+
 ## What's new in 0.5.6
 
 - **Fixed setup freezing at 96%.** The Termux script stopped the old backend with a pattern that also matched the script itself, so it killed itself right before starting the new backend. It now stops only the old backend.

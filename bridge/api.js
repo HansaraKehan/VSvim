@@ -220,6 +220,14 @@ function createApi(root, hooks) {
         return undefined;
       }
       if (req.method === 'GET' && p === '/api/tools') return json(res, 200, { env: tools.env(), tools: await tools.list() });
+      if (req.method === 'POST' && p === '/api/net/fix') {
+        const script = path.join(__dirname, '..', 'tools', 'fix-dns.sh');
+        const out = await new Promise((resolve) => {
+          require('child_process').execFile('bash', [script], { timeout: 90000, env: Object.assign({}, process.env, { PATH: tools.fullPath() }) },
+            (err, stdout, stderr) => resolve({ ok: !err, output: String(stdout || stderr || (err && err.message) || '').trim() }));
+        });
+        return json(res, 200, out);
+      }
       if (req.method === 'POST' && p === '/api/run/plan') {
         const b = await readBody(req);
         const r = tools.runPlan(String(b.file || ''));

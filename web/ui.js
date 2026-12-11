@@ -1,5 +1,5 @@
 // The interface around the editor: settings, shortcuts, menus, command palette, tabs, status bar and the workbench.
-import { on, isOpen, call, cmd, lua, api } from './rpc.js';
+import { on, isOpen, call, cmd, lua, api, keys } from './rpc.js';
 import { configureGrid, setKeyInterceptor, focusEditor, hooks, gridMetrics } from './app.js';
 import { createSettings, parseJsonc, DEFS } from './settings.js';
 import { createKeymap, chordFromEvent, normalizeKey, label as keyLabel } from './keys.js';
@@ -217,6 +217,16 @@ end
 return { p[1], p[2] + 1, d[1], d[2], vim.bo.filetype, vim.bo.modified and 1 or 0, dbg, n, vim.api.nvim_buf_get_name(0), vim.fn.line('w0'), vim.fn.line('w$'), vim.fn.line('$'), marks }
 `;
 let polling = false;
+// A "Press ENTER" or "-- More --" prompt blocks every command, and nobody can answer it on a phone. Answer it here.
+// nvim_get_mode is one of the few calls that still works while a prompt is open.
+setInterval(async () => {
+  if (!isOpen()) return;
+  try {
+    const m = await Promise.race([call('nvim_get_mode', []), new Promise((_, j) => setTimeout(() => j(new Error('slow')), 800))]);
+    if (m && m.blocking) keys(m.mode === 'rm' ? 'q' : '<CR>');
+  } catch (e) { /* not reachable right now */ }
+}, 1000);
+
 // ---- one tab bar per split (VS Code style) ----
 let wtSig = '';
 function renderWinTabs(wins) {
@@ -264,7 +274,7 @@ async function pollStatus() {
     const wins = await lua("return require('nvgui.wintabs').info()").catch(() => []);
     renderWinTabs(Array.isArray(wins) ? wins : []);
     if (before !== S.st.mod + '|' + S.st.name && !document.body.classList.contains('wsplit')) renderTabs();
-  } catch (e) { /* editor busy or a prompt is open */ }
+  } catch (e) { /* editor busy or a prompt is open (the watchdog below answers prompts) */ }
   polling = false;
 }
 

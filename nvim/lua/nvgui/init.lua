@@ -6,6 +6,9 @@ local function warn(mod, err)
 end
 
 function M.setup()
+  -- Never wait for Enter after a long message: the GUI has no way to answer, so it would freeze.
+  vim.opt.more = false
+  pcall(function() vim.opt.messagesopt = 'wait:1500,history:500' end)
   local uv = vim.uv or vim.loop
   local plugins = uv.os_homedir() .. '/.nvgui/plugins/'
   for _, name in ipairs({ 'plenary.nvim', 'copilot.lua', 'CopilotChat.nvim', 'nvim-dap' }) do

@@ -474,6 +474,15 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       const b = el('button', 'tbtn', 'Try download again');
       b.onclick = async () => { await AI('retry_download'); sigAcct = ''; ctx.draw(); };
       r.append(b);
+      if (/resolve|network|connect|curl/i.test(inst.error || '')) {
+        const f = el('button', 'tbtn', 'Fix connection');
+        f.onclick = async () => {
+          f.disabled = true; f.textContent = 'Checking…';
+          try { const x = await api('/api/net/fix', {}); toast(x.output || (x.ok ? 'Connection is fine' : 'Could not fix it')); if (x.ok) await AI('retry_download'); } catch (e) { fail(e); }
+          sigAcct = ''; ctx.draw();
+        };
+        r.append(f);
+      }
       acct.append(r);
       return;
     }

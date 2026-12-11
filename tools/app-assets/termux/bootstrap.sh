@@ -362,7 +362,19 @@ fetch_backend() {
     note "The backend ${have:+$have }is already downloaded."
     return 0
   fi
-  progress 66 "Downloading the editor backend"
+  progress 66 "Getting the editor backend"
+  # First choice: the copy packed inside the app. It matches the app version and needs no internet.
+  if [ -n "$TOKEN" ] && run curl -fsS --connect-timeout 5 -o "$tmp" "http://127.0.0.1:$STATUS_PORT/backend.tar.gz?token=$TOKEN" \
+     && tar tzf "$tmp" >/dev/null 2>&1; then
+    mkdir -p "$dir"
+    if run tar xzf "$tmp" -C "$dir"; then
+      rm -f "$tmp"
+      note "Installed the editor backend that comes with the app."
+      return 0
+    fi
+  fi
+  rm -f "$tmp"
+  note "The app has no bundled backend. Trying to download it from GitHub."
   FIX_CMD="mkdir -p ~/nvgui && curl -fL https://github.com/${REPO:-OWNER/REPO}/releases/latest/download/nvgui-backend.tar.gz | tar xz -C ~/nvgui"
   if [ -z "$REPO" ]; then
     if [ -f "$dir/bridge/server.js" ]; then note "No download address is known. Using the backend that is already here."; return 0; fi
@@ -392,7 +404,13 @@ fetch_backend() {
 
 install_modules() {
   local b="$HOME/nvgui/bridge"
-  if [ -f "$b/node_modules/ws/package.json" ] && [ "$(cat "$HOME/nvgui/.version" 2>/dev/null)" = "$VERSION" ] && [ -n "$VERSION" ]; then
+  local want have
+  want="$(cd "$b" && node -p 'JSON.stringify(require("./package.json").dependencies)' 2>/dev/null | md5sum | cut -d' ' -f1)"
+  have="$(cat "$HOME/nvgui/.deps" 2>/dev/null)"
+  # Packages from an older install are kept when the list of packages has not changed. That needs no internet.
+  if [ -f "$b/node_modules/ws/package.json" ] && { [ -z "$have" ] || [ "$have" = "$want" ]; }; then
+    echo "$want" > "$HOME/nvgui/.deps"
+    [ -z "$VERSION" ] || echo "$VERSION" > "$HOME/nvgui/.version"
     note "The editor packages are already installed."
     return 0
   fi
@@ -403,6 +421,7 @@ install_modules() {
     (cd "$b" && run npm install --omit=dev --no-audit --no-fund --loglevel=http) || fail "npm could not install the editor packages"
   fi
   [ -f "$b/node_modules/ws/package.json" ] || fail "The editor packages are incomplete after npm install"
+  echo "$want" > "$HOME/nvgui/.deps"
   [ -z "$VERSION" ] || echo "$VERSION" > "$HOME/nvgui/.version"
 }
 
@@ -429,6 +448,11 @@ case "$CMD" in
     printf '\033[1mNvim GUI setup\033[0m\nProgress is shown here and in the app. The full log is ~/nvgui-setup.log\n'
     ensure_packages
     fetch_backend
+    # Termux's curl sometimes cannot resolve github.com (a bad DNS server). Copilot and updates need it, so repair that now.
+    if [ -f "$HOME/nvgui/tools/fix-dns.sh" ]; then
+      note "Checking that github.com can be reached"
+      bash "$HOME/nvgui/tools/fix-dns.sh" 2>&1 | while IFS= read -r l; do note "$l"; done
+    fi
     install_modules
     start_backend
     ;;
