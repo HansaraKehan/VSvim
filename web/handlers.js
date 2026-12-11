@@ -9,6 +9,41 @@ import { sideDocks } from './apply.js';
 import { VIEWS } from './views.js';
 import { pickFolder } from './folderpicker.js';
 
+// Runs the current file in the Terminal panel. Missing compilers or interpreters are installed after asking.
+async function runCurrentFile(c) {
+  try {
+    const [file, ft] = await lua("local f = vim.fn.expand('%:p'); if f ~= '' and vim.bo.buftype == '' then vim.cmd('silent! write') end; return { f, vim.bo.filetype, vim.bo.buftype }");
+    if (!file || (await lua("return vim.bo.buftype")) !== '') { toast('Open a file to run first'); return; }
+    if (ft === 'lua') { await call('nvim_command', ['luafile ' + file.replace(/ /g, '\\ ')]); return; }
+    let plan = await api('/api/run/plan', { file });
+    if (plan.error) { toast(plan.error); return; }
+    if (plan.needs && plan.needs.length) {
+      const names = plan.needs.map((n) => n.title).join(', ');
+      const ok = await dialog({ title: 'Install ' + names + '?', text: 'Running this file needs ' + names + ', which is not installed. Download and install it now? Termux does the download, it can take a few minutes.', ok: 'Install' });
+      if (!ok) return;
+      for (const n of plan.needs) {
+        await api('/api/tools/install', { id: n.id });
+        toast('Installing ' + n.title + '…');
+        const end = Date.now() + 20 * 60 * 1000;
+        for (;;) {
+          await new Promise((r) => setTimeout(r, 2000));
+          const t = ((await api('/api/tools')).tools || []).find((x) => x.id === n.id);
+          if (t && t.installed) break;
+          if (!t || t.state === 'failed' || Date.now() > end) {
+            await dialog({ title: 'Could not install ' + n.title, text: ((t && t.tail) || []).slice(-6).join('\n') || 'The install failed. Open the Extensions view for details.', buttons: [{ label: 'Close', value: true, primary: true }] });
+            return;
+          }
+        }
+      }
+      plan = await api('/api/run/plan', { file });
+      if (!plan.cmd) { toast(plan.error || 'Still cannot run this file'); return; }
+    }
+    c.wb.showView('terminal');
+    const i = c.wb.instance('terminal');
+    if (i && i.ctx.runInTerminal) i.ctx.runInTerminal(plan.cmd); else toast('The terminal is not available');
+  } catch (e) { fail(e); }
+}
+
 async function writeClip(text) {
   // The Android app copies through the system clipboard directly. Browsers block that API in a web view.
   try { if (window.Native && window.Native.copy) { window.Native.copy(text); return true; } } catch (e) { /* fall back below */ }
@@ -118,7 +153,7 @@ export function createHandlers(c) {
     },
     selectAll: () => keys(vim() ? 'ggVG' : '<C-o>gg<C-o>VG<C-g>'),
     find: (replace) => keys(vim() ? (replace ? ':%s/' : '/') : (replace ? '<C-o>:%s/' : '<C-o>/')),
-    runFile: () => runSpec(ACTIONS.find((a) => a.id === 'run')),
+    runFile: () => runCurrentFile(c),
     about() {
       const e = S.env;
       dialog({ title: 'About', text: 'Nvim GUI ' + (c.version || '') + (e ? '\nConnected to ' + e.label + (e.nvim ? '\n' + e.nvim : '') + (e.node ? '\nNode ' + e.node : '') : ''), buttons: [{ label: 'OK', value: true, primary: true }] });

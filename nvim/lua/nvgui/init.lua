@@ -11,7 +11,7 @@ function M.setup()
   for _, name in ipairs({ 'plenary.nvim', 'copilot.lua', 'CopilotChat.nvim', 'nvim-dap' }) do
     if uv.fs_stat(plugins .. name) then vim.opt.rtp:append(plugins .. name) end
   end
-  for _, mod in ipairs({ 'lsp', 'git', 'dbg', 'ai' }) do
+  for _, mod in ipairs({ 'lsp', 'git', 'dbg', 'ai', 'wintabs' }) do
     local ok, m = pcall(require, 'nvgui.' .. mod)
     if not ok then
       warn(mod, m)

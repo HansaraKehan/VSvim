@@ -184,6 +184,15 @@ body.zen #titlebar,body.zen .actbar,body.zen .dock,body.zen #status,body.zen #ke
 .cp-mc{display:block;margin-top:6px;font-size:11px;padding:2px 8px}
 .cp-in{display:flex;gap:6px;padding:8px;align-items:flex-end}.cp-q{flex:1;resize:none}
 .cp-auth{padding:0 4px}.cp .bad{color:var(--err,#f14c4c)}
+#wtabs{position:absolute;inset:0;pointer-events:none;z-index:3}
+.wtbar{position:absolute;display:flex;overflow-x:auto;scrollbar-width:none;pointer-events:auto;background:var(--tabOff);border-bottom:1px solid var(--border);box-sizing:border-box}
+.wtbar .tab{padding:0 6px 0 10px;gap:6px;font-size:13px}.wtbar:not(.focus) .tab.active{border-top-color:var(--border)}
+body.wsplit #tabs{display:none}
+/* Interface text is never selected or copied by a touch drag. Only fields and a few read-only blocks allow it. */
+html,body,#app,.xterm,.tbox,.xterm *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+input,textarea,[contenteditable],.cp-m,.cp-m *,.cp-code,.logt,.sel{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.xterm-helper-textarea{-webkit-user-select:text;user-select:text}
+#tabs,#tabs *,.wtbar,.wtbar *,.vtools,.vtools *{touch-action:pan-x}
 </style>
 </head>
 <body>
@@ -204,7 +213,7 @@ body.zen #titlebar,body.zen .actbar,body.zen .dock,body.zen #status,body.zen #ke
         <div id="editor-area">
           <div id="tabs-row"><div id="tabs"></div><div id="tab-actions"></div></div>
           <div id="crumbs"></div>
-          <div id="stage"><canvas id="c"></canvas></div>
+          <div id="stage"><canvas id="c"></canvas><div id="wtabs"></div></div>
         </div>
         <section class="dock dock-bottom" id="dock-bottom" hidden></section>
       </div>

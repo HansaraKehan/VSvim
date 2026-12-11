@@ -220,6 +220,12 @@ function createApi(root, hooks) {
         return undefined;
       }
       if (req.method === 'GET' && p === '/api/tools') return json(res, 200, { env: tools.env(), tools: await tools.list() });
+      if (req.method === 'POST' && p === '/api/run/plan') {
+        const b = await readBody(req);
+        const r = tools.runPlan(String(b.file || ''));
+        if (r.needs) r.needs = r.needs.map((id) => ({ id, title: (tools.titleOf(id) || id) }));
+        return json(res, 200, r);
+      }
       if (req.method === 'POST' && p === '/api/tools/install') {
         const b = await readBody(req);
         tools.install(String(b.id || ''));

@@ -1,24 +1,4 @@
 // Commands shown in the palette and the Commands view. The UI shows title and description, never the command.
-const RUN_FILE = `
-local f = vim.fn.expand('%:p')
-if f == '' then return vim.notify('Save the file first', vim.log.levels.WARN) end
-vim.cmd('silent! write')
-local q = vim.fn.shellescape(f)
-local o = vim.fn.shellescape(vim.fn.tempname())
-local ft = vim.bo.filetype
-local cmds = {
-  python = 'python3 ' .. q, javascript = 'node ' .. q, typescript = 'npx --yes tsx ' .. q,
-  sh = 'bash ' .. q, bash = 'bash ' .. q, go = 'go run ' .. q, java = 'java ' .. q,
-  c = 'gcc ' .. q .. ' -o ' .. o .. ' && ' .. o, cpp = 'g++ ' .. q .. ' -o ' .. o .. ' && ' .. o,
-  rust = 'rustc ' .. q .. ' -o ' .. o .. ' && ' .. o,
-}
-if ft == 'lua' then return vim.cmd('luafile ' .. vim.fn.fnameescape(f)) end
-local c = cmds[ft]
-if not c then return vim.notify('No run command for filetype "' .. ft .. '"', vim.log.levels.WARN) end
-vim.cmd('botright 12new')
-vim.cmd('terminal ' .. c)
-vim.cmd('normal! G')
-`;
 
 const next = (n) => `if vim.diagnostic.jump then vim.diagnostic.jump({ count = ${n}, float = true }) else vim.diagnostic.goto_${n > 0 ? 'next' : 'prev'}() end`;
 
@@ -28,7 +8,6 @@ if not ok then return vim.notify('Install the debugger from the Tools view first
 d.${call}`;
 
 export const ACTIONS = [
-  { id: 'run', title: 'Run file', description: 'Run the current file in a terminal at the bottom', icon: 'play', lua: RUN_FILE },
   { id: 'save', title: 'Save', description: 'Write the current file to disk', icon: 'save', ex: 'write' },
   { id: 'save-all', title: 'Save all', description: 'Write every modified file to disk', icon: 'save-all', ex: 'wall' },
   { id: 'close-tab', title: 'Close tab', description: 'Close the current file', icon: 'close', ex: 'bdelete' },

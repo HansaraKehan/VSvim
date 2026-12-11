@@ -76,6 +76,14 @@ const npmi = (...pk) => () => [
 const clone = (repo, name) => ['git', 'clone', '--depth', '1', 'https://github.com/' + repo, path.join(PLUG, name)];
 const VERS = (base, from, to) => { const l = [base]; for (let v = to; v >= from; v--) l.push(base + '-' + v); return l; };
 
+let nmCache = { at: 0, v: 0 };
+const nodeMajor = () => {
+  if (Date.now() - nmCache.at < 20000) return nmCache.v;
+  try { nmCache = { at: Date.now(), v: 0 };
+    nmCache.v = Number(require('child_process').execFileSync('node', ['-p', 'process.versions.node.split(".")[0]'], { env: Object.assign({}, process.env, { PATH: fullPath() }), timeout: 5000 }).toString().trim()) || 0; } catch (e) { nmCache.v = 0; }
+  return nmCache.v;
+};
+const depsOk = () => hasBin('node') && hasBin('curl') && hasBin('unzip') && nodeMajor() >= 22;
 const TOOLS = [
   { id: 'git', group: 'Basics', title: 'Git', description: 'Needed for Source Control and downloading plugins',
     check: () => hasBin('git'), steps: () => sys({ termux: ['git'], apt: ['git'] }) },
@@ -121,6 +129,30 @@ const TOOLS = [
     check: () => gdbOk(), steps: () => sys({ termux: ['gdb'], apt: ['gdb'] }),
     hint: 'The installed gdb is older than version 14, which cannot be used for debugging here. Install the lldb debugger instead.' },
 
+  { id: 'run-cc', group: 'Run code', title: 'C and C++ compiler', description: 'Needed to run C and C++ files',
+    check: () => hasBin('g++') || hasBin('clang++') || hasBin('c++'), steps: () => sys({ termux: ['clang'], apt: [['gcc', 'g++'], 'g++'] }) },
+  { id: 'run-go', group: 'Run code', title: 'Go', description: 'Needed to run Go files',
+    check: () => hasBin('go'), steps: () => sys({ termux: ['golang'], apt: ['golang-go', 'golang'] }) },
+  { id: 'run-java', group: 'Run code', title: 'Java (JDK)', description: 'Needed to run Java files',
+    check: () => hasBin('javac'), steps: () => sys({ termux: ['openjdk-21', 'openjdk-17'], apt: ['default-jdk', 'openjdk-17-jdk'] }) },
+  { id: 'run-rust', group: 'Run code', title: 'Rust', description: 'Needed to run Rust files',
+    check: () => hasBin('rustc'), steps: () => sys({ termux: ['rust'], apt: ['rustc'] }) },
+  { id: 'run-ruby', group: 'Run code', title: 'Ruby', description: 'Needed to run Ruby files',
+    check: () => hasBin('ruby'), steps: () => sys({ termux: ['ruby'], apt: ['ruby'] }) },
+  { id: 'run-php', group: 'Run code', title: 'PHP', description: 'Needed to run PHP files',
+    check: () => hasBin('php'), steps: () => sys({ termux: ['php'], apt: ['php-cli', 'php'] }) },
+  { id: 'run-perl', group: 'Run code', title: 'Perl', description: 'Needed to run Perl files',
+    check: () => hasBin('perl'), steps: () => sys({ termux: ['perl'], apt: ['perl'] }) },
+  { id: 'ai-deps', group: 'AI', title: 'Copilot helper tools', description: 'Node.js 22 or newer, curl and unzip, which Copilot needs to run',
+    check: () => depsOk(),
+    steps: () => {
+      const need = [];
+      if (!hasBin('node') || nodeMajor() < 22) need.push('nodejs');
+      if (!hasBin('curl')) need.push('curl');
+      if (!hasBin('unzip')) need.push('unzip');
+      return need.length ? sys({ termux: [need], apt: [need] }) : [];
+    },
+    hint: 'If Node.js is still older than version 22 after this, install a newer Node.js yourself (for example from nodesource) and try again.' },
   { id: 'ai-copilot', group: 'AI', title: 'Copilot suggestions', description: 'Inline code suggestions as you type (needs a Copilot plan)',
     check: () => hasDir('copilot.lua'),
     steps: () => [...(hasBin('unzip') ? [] : sys({ termux: ['unzip'], apt: ['unzip'] })), ...(hasBin('curl') ? [] : sys({ termux: ['curl'], apt: ['curl'] })),
@@ -258,4 +290,34 @@ function outputs() {
   return out;
 }
 
-module.exports = { list, install, fullPath, envInfo, hasBin, outputs, note, env: () => ENV, _runStages: runStages, _linkBins: linkBins };
+
+// What to type in the terminal to run a file, and which tools to install first if they are missing.
+const q = (x) => "'" + String(x).replace(/'/g, "'\\''") + "'";
+function runPlan(file) {
+  const ext = path.extname(file).slice(1).toLowerCase();
+  const dir = path.dirname(file), base = path.basename(file, path.extname(file));
+  const out = path.join(os.homedir(), '.nvgui', 'run', base);
+  const first = (...c) => c.find((x) => hasBin(x));
+  const need = (id) => ({ needs: [id] });
+  const cd = 'cd ' + q(dir) + ' && ';
+  const mk = 'mkdir -p ' + q(path.dirname(out)) + ' && ';
+  const f = q(file);
+  const plain = (bin, toolId, cmd) => (hasBin(bin) ? { cmd: cd + cmd } : need(toolId));
+  switch (ext) {
+    case 'py': return hasBin('python3') ? { cmd: cd + 'python3 ' + f } : hasBin('python') ? { cmd: cd + 'python ' + f } : need('python');
+    case 'js': case 'mjs': case 'cjs': return plain('node', 'node', 'node ' + f);
+    case 'ts': return hasBin('node') ? { cmd: cd + 'npx --yes tsx ' + f } : need('node');
+    case 'sh': case 'bash': return { cmd: cd + 'bash ' + f };
+    case 'c': { const cc = first('gcc', 'clang', 'cc'); return cc ? { cmd: cd + mk + cc + ' ' + f + ' -o ' + q(out) + ' && ' + q(out) } : need('run-cc'); }
+    case 'cpp': case 'cc': case 'cxx': { const cc = first('g++', 'clang++', 'c++'); return cc ? { cmd: cd + mk + cc + ' ' + f + ' -o ' + q(out) + ' && ' + q(out) } : need('run-cc'); }
+    case 'go': return plain('go', 'run-go', 'go run ' + f);
+    case 'java': return hasBin('javac') ? { cmd: cd + 'java ' + f } : need('run-java');
+    case 'rs': return hasBin('rustc') ? { cmd: cd + mk + 'rustc ' + f + ' -o ' + q(out) + ' && ' + q(out) } : need('run-rust');
+    case 'rb': return plain('ruby', 'run-ruby', 'ruby ' + f);
+    case 'php': return plain('php', 'run-php', 'php ' + f);
+    case 'pl': return plain('perl', 'run-perl', 'perl ' + f);
+    default: return { error: 'No way to run .' + ext + ' files yet.' };
+  }
+}
+
+module.exports = { runPlan, titleOf: (id) => (TOOLS.find((t) => t.id === id) || {}).title, list, install, fullPath, envInfo, hasBin, outputs, note, env: () => ENV, _runStages: runStages, _linkBins: linkBins };

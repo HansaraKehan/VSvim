@@ -393,6 +393,17 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
   ctx.onResize = fit;
   ctx.onSettings = () => sessions.forEach((s) => { const o = opts(); for (const k of Object.keys(o)) s.term.options[k] = o[k]; fit(); });
   ctx.newSession = addSession;
+  // Type a command into the current terminal (opens one if needed) and press Enter.
+  ctx.runInTerminal = async (text) => {
+    if (!sessions.length) addSession();
+    const s = sessions[current];
+    if (!s) return;
+    for (let n = 0; n < 50 && s.ws.readyState !== 1; n++) await new Promise((r) => setTimeout(r, 100));
+    if (s.ws.readyState !== 1) return;
+    await new Promise((r) => setTimeout(r, 300));
+    s.ws.send(JSON.stringify({ t: 'i', d: 'clear; ' + text + '; rc=$?; echo; echo "[finished, exit code $rc]"\r' }));
+    s.term.focus();
+  };
   ctx.sessions = () => sessions.length;
   ctx.focus = () => { if (sessions[current]) sessions[current].term.focus(); };
 } });
@@ -440,7 +451,41 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       return;
     }
     const s = i.signin || { phase: 'idle' };
-    if (i.installer && /install|download|updat/i.test(i.installer.state) && !i.running && !i.user) acct.append(empty('Copilot is setting itself up (' + esc(i.installer.state) + ')…'));
+    const inst = i.installer || {};
+    const signedIn = s.phase === 'done' || i.user;
+    if (!signedIn && tools['ai-deps'] && !tools['ai-deps'].installed) {
+      const names = 'Node.js 22 or newer, curl and unzip';
+      acct.append(empty('Copilot needs <b>' + esc(names) + '</b>. The app can install it for you (Termux downloads it, a few minutes).'));
+      acct.append(installBtn('ai-deps', 'needed tools'));
+      return;
+    }
+    if (!signedIn && !i.consent) {
+      acct.append(empty('Copilot must download its helper program (about 10 MB) from <b>github.com</b> before it can run. Allow the download?'));
+      const r = el('div', 'cp-row');
+      const b = el('button', 'tbtn', 'Allow and download');
+      b.onclick = async () => { try { const x = await AI('allow_download'); if (x && x.error) toast(x.error); } catch (e) { fail(e); } sigAcct = ''; ctx.draw(); };
+      r.append(b);
+      acct.append(r);
+      return;
+    }
+    if (!signedIn && !i.running && inst.state === 'failed') {
+      acct.append(empty('<span class="bad">The download failed: ' + esc(inst.error || 'unknown error') + '</span>'));
+      const r = el('div', 'cp-row');
+      const b = el('button', 'tbtn', 'Try download again');
+      b.onclick = async () => { await AI('retry_download'); sigAcct = ''; ctx.draw(); };
+      r.append(b);
+      acct.append(r);
+      return;
+    }
+    if (!signedIn && !i.running && inst.state && inst.state !== 'ready' && inst.state !== 'idle') {
+      acct.append(empty(ic('loading', 'modifier-spin') + ' Downloading the Copilot helper (' + esc(inst.state) + ')… This can take a minute on mobile data.'));
+      const r = el('div', 'cp-row');
+      const b = el('button', 'tbtn', 'Start over');
+      b.onclick = async () => { await AI('retry_download'); sigAcct = ''; ctx.draw(); };
+      r.append(b);
+      acct.append(r);
+      return;
+    }
     if (i.error) acct.append(empty('<span class="bad">' + esc(i.error) + '</span>'));
     if (s.phase === 'done' || i.user) {
       acct.append(el('div', 'row top', '<span class="ico">' + ic('check', 'ok') + '</span><span class="nm wrap"><div class="act-t">Signed in' + (i.user ? ' as ' + esc(i.user) : '') + '</div><div class="act-d">Suggestions appear as you type. Accept with Alt+L.</div></span>'));

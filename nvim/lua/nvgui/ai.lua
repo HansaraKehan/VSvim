@@ -8,10 +8,17 @@ M.state = { signin = { phase = 'idle' }, chat = { phase = 'idle', messages = {} 
 local function installed(name) return uv.fs_stat((uv.os_homedir() or '') .. '/.nvgui/plugins/' .. name) ~= nil end
 
 -- Node 22 or newer is needed for the JavaScript language server (it uses node:sqlite).
+-- Checked in the background and cached: running a process inside an RPC request can stall the editor.
 local function node_major()
   if vim.fn.executable('node') ~= 1 then return 0 end
-  local out = vim.fn.system({ 'node', '-p', 'process.versions.node.split(".")[0]' })
-  return tonumber(vim.trim(out)) or 0
+  local now = uv.now()
+  if not M._node_at or now - M._node_at > 20000 then
+    M._node_at = now
+    pcall(vim.system, { 'node', '-p', 'process.versions.node.split(".")[0]' }, { text = true }, function(o)
+      M._node = tonumber(vim.trim(o.stdout or '')) or 0
+    end)
+  end
+  return M._node or 99 -- unknown yet: assume fine, the next poll has the real value
 end
 
 local function server_type()
@@ -20,23 +27,74 @@ local function server_type()
   return 'binary'
 end
 
-function M.setup()
-  vim.api.nvim_create_autocmd('VimEnter', { once = true, callback = function()
-    local ok, copilot = pcall(require, 'copilot')
-    if ok then
-      local st = server_type()
-      local ok2, err = pcall(copilot.setup, {
-        server = { type = st },
-        suggestion = { enabled = true, auto_trigger = true, keymap = { accept = '<M-l>', next = '<M-]>', prev = '<M-[>', dismiss = '<C-]>' } },
-        panel = { enabled = false },
-        filetypes = { ['*'] = true },
-      })
-      if not ok2 then M.state.setup_error = tostring(err) end
+local function consent_file() return (uv.os_homedir() or '') .. '/.nvgui/copilot-consent' end
+local function consented() return uv.fs_stat(consent_file()) ~= nil end
+
+-- Tools the Copilot language server needs. Returns the names that are missing.
+local function missing_tools()
+  local m = {}
+  if node_major() < 22 then m[#m + 1] = 'node' end
+  for _, b in ipairs({ 'curl', 'unzip' }) do if vim.fn.executable(b) ~= 1 then m[#m + 1] = b end end
+  return m
+end
+
+local function start_copilot()
+  local ok, copilot = pcall(require, 'copilot')
+  if not ok then return false end
+  if M._started then return true end
+  M._started = true
+  local ok2, err = pcall(copilot.setup, {
+    server = { type = 'nodejs' },
+    suggestion = { enabled = true, auto_trigger = true, keymap = { accept = '<M-l>', next = '<M-]>', prev = '<M-[>', dismiss = '<C-]>' } },
+    panel = { enabled = false },
+    filetypes = { ['*'] = true },
+  })
+  if not ok2 then M.state.setup_error = tostring(err) end
+  return ok2
+end
+
+-- Copilot messages go to the panel instead of the command line. A message there can make the
+-- embedded UI wait for Enter, which freezes the editor.
+local function quiet_notify()
+  if M._qn then return end
+  M._qn = true
+  local orig = vim.notify
+  vim.notify = function(msg, level, opts)
+    if type(msg) == 'string' and (msg:find('Copilot', 1, true) or msg:find('copilot', 1, true)) then
+      M.state.log = M.state.log or {}
+      table.insert(M.state.log, msg)
+      if #M.state.log > 20 then table.remove(M.state.log, 1) end
+      return
     end
+    return orig(msg, level, opts)
+  end
+end
+
+function M.setup()
+  quiet_notify()
+  vim.api.nvim_create_autocmd('VimEnter', { once = true, callback = function()
+    -- Copilot downloads its language server on first use, so wait until the user has allowed that.
+    if consented() then start_copilot() end
     local ok3, chat = pcall(require, 'CopilotChat')
     -- Quiet logging: a multi-line message would make the embedded UI wait for Enter and freeze the editor.
     if ok3 then pcall(chat.setup, { log_level = 'fatal', debug = false }) end
   end })
+end
+
+-- The user agreed to download the language server (from github.com). Starts the download.
+function M.allow_download()
+  if not installed('copilot.lua') then return { ok = false, error = 'Install Copilot first.' } end
+  local miss = missing_tools()
+  if #miss > 0 then return { ok = false, missing = miss } end
+  pcall(function()
+    vim.fn.mkdir((uv.os_homedir() or '') .. '/.nvgui', 'p')
+    local f = io.open(consent_file(), 'w'); if f then f:write('ok\n'); f:close() end
+  end)
+  start_copilot()
+  pcall(function() require('copilot.lsp.installer').reset() end)
+    pcall(function() require('copilot.client').ensure_client_started() end)
+  pcall(vim.cmd, 'Copilot enable')
+  return { ok = true }
 end
 
 local function client_ready()
@@ -63,6 +121,7 @@ function M.info()
     installed = installed('copilot.lua'), chat_installed = installed('CopilotChat.nvim') and installed('plenary.nvim'),
     node = node_major(), server = server_type(), signin = M.state.signin, chat = M.state.chat,
     error = M.state.setup_error, user = M.state.user, enabled = nil, installer = installer_status(),
+    missing = missing_tools(), consent = consented(), log = M.state.log,
   }
   if r.installed then
     local ok, cl = pcall(require, 'copilot.client')
@@ -77,6 +136,8 @@ function M.info()
 end
 
 local function start_client()
+  if not consented() or #missing_tools() > 0 then return end
+  start_copilot()
   pcall(function() require('copilot.client').ensure_client_started() end)
   pcall(vim.cmd, 'Copilot enable')
 end
@@ -93,10 +154,17 @@ local function with_client(timeout, fn, on_fail)
     if waited >= timeout then
       timer:stop(); timer:close()
       local st = installer_status()
-      on_fail('The Copilot language server did not start.' .. ((st and st.error) and (' ' .. st.error) or (st and st.state ~= '' and (' (' .. st.state .. ')') or '')) ..
-        ' It needs Node 22+, curl and unzip.')
+      local why = st and st.error or nil
+      on_fail(why and ('The Copilot helper could not be downloaded: ' .. why) or
+        'The Copilot helper is not ready yet' .. ((st and st.state ~= '' and st.state ~= 'idle') and (' (' .. st.state .. ')') or '') .. '. Check the connection and try again.')
     end
   end))
+end
+
+function M.retry_download()
+  pcall(function() require('copilot.lsp.installer').reset() end)
+  M.state.signin = { phase = 'idle' }
+  return M.allow_download()
 end
 
 -- Starts the GitHub device flow. The view shows signin.code and signin.url, then polls info().
@@ -105,7 +173,7 @@ function M.signin()
   local s = M.state.signin
   if s.phase == 'starting' or s.phase == 'waiting' then return s end
   M.state.signin = { phase = 'starting' }
-  with_client(30000, function(client)
+  with_client(120000, function(client)
     local api = require('copilot.api')
     coroutine.wrap(function()
       local ok, err = pcall(function()

@@ -1,6 +1,6 @@
 {
   "name": "nvgui-bridge",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "private": true,
   "description": "Serves the nvgui web UI and pipes Neovim's RPC stream to a WebSocket",
   "scripts": {

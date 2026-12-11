@@ -1,3 +1,11 @@
+## What's new in 0.5.4
+
+- **Run File now uses the Terminal panel** (Run button, Ctrl+F5, Run menu). The output shows there with the exit code, instead of in a separate editor window. It picks whichever compiler exists (g++, clang++, gcc, clang), and works for Python, JavaScript, TypeScript, shell, C, C++, Go, Java, Rust, Ruby, PHP and Perl.
+- **Missing compilers and interpreters.** If a language tool is missing, the app asks first, then installs it through Termux and runs the file.
+- **Copilot helper download.** The panel asks permission before downloading the Copilot helper, installs missing tools (Node.js 22+, curl, unzip) for you, shows progress and has Try again buttons. Copilot messages no longer freeze the editor.
+- **Split view tabs.** Every split gets its own tab bar above it, like VS Code.
+- **No accidental text selection.** Touching or dragging on tabs, panels, buttons and the terminal no longer selects or copies text. Text fields, chat messages and sign-in codes can still be selected.
+
 ## What's new in 0.5.3
 
 - **Copilot panel.** New Copilot icon in the side bar (also Show Copilot in the View menu). Install Copilot and Copilot Chat with one tap, sign in with GitHub (a big copyable code, Copy code, Open GitHub, and the panel updates when you approve), turn suggestions on or off, sign out, and chat. Copilot now uses its Node.js server, which is what works on Termux. Needs Node 22 or newer, plus curl and unzip, which the installer adds.

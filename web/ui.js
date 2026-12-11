@@ -217,6 +217,40 @@ end
 return { p[1], p[2] + 1, d[1], d[2], vim.bo.filetype, vim.bo.modified and 1 or 0, dbg, n, vim.api.nvim_buf_get_name(0), vim.fn.line('w0'), vim.fn.line('w$'), vim.fn.line('$'), marks }
 `;
 let polling = false;
+// ---- one tab bar per split (VS Code style) ----
+let wtSig = '';
+function renderWinTabs(wins) {
+  const layer = $('wtabs');
+  const split = wins.length >= 2;
+  const sig = JSON.stringify(wins);
+  document.body.classList.toggle('wsplit', split);
+  if (sig === wtSig) return;
+  wtSig = sig;
+  layer.innerHTML = '';
+  if (!split) { renderTabs(); return; }
+  const m = gridMetrics();
+  for (const [win, row, col, width, , cur, tabs, focused] of wins) {
+    const bar = el('div', 'wtbar' + (focused ? ' focus' : ''));
+    Object.assign(bar.style, { left: col * m.cw + 'px', top: row * m.ch + 'px', width: width * m.cw + 'px', height: m.ch + 'px' });
+    for (const [id, name, mod] of tabs) {
+      const active = id === cur;
+      const t = el('div', 'tab wt' + (active ? ' active' : ''), '<span>' + esc(baseName(name) || '[No Name]') + '</span>' + (mod ? '<i class="dot"></i>' : '<span class="x">' + ic('close') + '</span>'));
+      t.onclick = async (e) => {
+        if (tabDragJustEnded()) return;
+        try {
+          await lua("return require('nvgui.wintabs').activate(...)", [win, id]);
+          if (e.target.closest('.x') || e.target.closest('.dot')) runCommand('workbench.action.closeActiveEditor');
+        } catch (err) { fail(err); }
+        pollStatus();
+      };
+      attachTabDrag(t, id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast });
+      bar.append(t);
+    }
+    for (const ev of ['touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel']) bar.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
+    layer.append(bar);
+  }
+}
+
 async function pollStatus() {
   if (!isOpen() || document.hidden || polling) return;
   polling = true;
@@ -227,7 +261,9 @@ async function pollStatus() {
     renderStatus();
     overview.enable(get('nvgui.overviewRuler'));
     overview.update({ top: r[9], bot: r[10], total: r[11], line: r[0], marks: r[12] || [] });
-    if (before !== S.st.mod + '|' + S.st.name) renderTabs();
+    const wins = await lua("return require('nvgui.wintabs').info()").catch(() => []);
+    renderWinTabs(Array.isArray(wins) ? wins : []);
+    if (before !== S.st.mod + '|' + S.st.name && !document.body.classList.contains('wsplit')) renderTabs();
   } catch (e) { /* editor busy or a prompt is open */ }
   polling = false;
 }
