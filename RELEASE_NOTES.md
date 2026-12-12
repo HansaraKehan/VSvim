@@ -1,19 +1,10 @@
-## What's new in 0.5.7
-
-- **The editor backend now comes inside the app.** Termux no longer needs to reach github.com to update it. The app hands the matching backend to Termux on the phone itself. Old backends are replaced automatically, and the editor packages already installed are kept.
-- **Connection repair.** If Termux cannot resolve github.com, setup tries other DNS servers and keeps the one that works. The Copilot panel has a Fix connection button next to Try download again.
-- **No more "Press ENTER" screens.** Long messages no longer stop and wait. If a prompt does appear, the app answers it, so files open and typing works again.
-- Holding a tab to drag it works again: long-press no longer opens a text or context menu on tabs.
-
-## What's new in 0.5.6
-
-- **Fixed setup freezing at 96%.** The Termux script stopped the old backend with a pattern that also matched the script itself, so it killed itself right before starting the new backend. It now stops only the old backend.
-- When Termux cannot find github.com, it now says what to check (internet, VPN, Private DNS).
-
 ## What's new in 0.5.5
 
-- **Updates now actually reach the editor.** Before, if an older backend was still running in Termux, the app reused it and none of the new features showed up. The app now checks the running backend's version, stops an old one and starts the new one, downloading it first. Termux shows this happening.
-- Everything from 0.5.4 (Run in the Terminal panel, split tab bars, Copilot helper download with permission, unselectable interface text) now takes effect after this update.
+- **Copilot helper now starts.** The helper download was being cancelled by the app itself right after it began, so the panel stayed on "downloading" and Copilot never started. A running download is now left alone, and Try download again really starts a new one. The app waits for a slow download (up to 15 minutes) and shows the real error the moment it fails, instead of giving up after two minutes.
+- **Copilot works right after installing it.** Installing Copilot from the Copilot panel no longer needs an editor restart.
+- **Clear message for old Neovim.** Copilot needs Neovim 0.11 or newer. If yours is older, the panel says so and how to update it.
+- **All output goes to the Terminal panel.** Run File, F5-style runs, Open terminal, Open Claude Code and any `:terminal` command no longer open a terminal inside the editor. They run in the Terminal panel at the bottom, in the right folder. (Debug sessions keep their own terminal because the debugger needs it.)
+- **Fixed the Run File output showing as a strange tab** (for example a tab named `0'` full of numbers).
 
 ## What's new in 0.5.4
 

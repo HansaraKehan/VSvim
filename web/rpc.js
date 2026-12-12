@@ -3,7 +3,7 @@ import { encode, Decoder } from './msgpack.js';
 import { createDemo } from './demo.js'; // PREVIEW
 
 export const token = new URLSearchParams(location.search).get('token') || '';
-const handlers = { open: [], close: [], redraw: [] };
+const handlers = { open: [], close: [], redraw: [], notify: [] };
 export const on = (ev, fn) => handlers[ev].push(fn);
 const emit = (ev, a) => handlers[ev].forEach((fn) => fn(a));
 
@@ -50,6 +50,7 @@ export const lua = (code, args) => call('nvim_exec_lua', [code, args || []]);
 function onMessage(m) {
   if (!Array.isArray(m)) return;
   if (m[0] === 2 && m[1] === 'redraw') emit('redraw', m[2]);
+  else if (m[0] === 2) emit('notify', { method: m[1], params: m[2] });
   else if (m[0] === 1) { const cb = pending.get(m[1]); if (cb) { pending.delete(m[1]); cb(m[2], m[3]); } }
   else if (m[0] === 0) send([1, m[1], 'not supported', null]);
 }

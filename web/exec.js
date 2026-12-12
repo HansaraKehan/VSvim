@@ -2,9 +2,13 @@
 import { call, lua } from './rpc.js';
 import { fail } from './util.js';
 
+// Handlers for specs that name a js action; filled in by ui.js once they exist.
+export const execHooks = { js: {} };
+
 export async function runSpec(spec) {
   try {
-    if (spec.ex) await call('nvim_command', [spec.ex]);
+    if (spec.js) { const h = execHooks.js[spec.js]; if (h) await h(spec.arg); else throw new Error('Not available yet'); }
+    else if (spec.ex) await call('nvim_command', [spec.ex]);
     else if (spec.lua) await lua(spec.lua);
   } catch (e) { fail(e); }
 }

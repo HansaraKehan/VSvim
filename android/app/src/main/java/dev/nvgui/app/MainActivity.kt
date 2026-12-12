@@ -23,12 +23,10 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.URL
 import java.security.SecureRandom
 
 private const val PORT = 7681
@@ -118,12 +116,6 @@ class MainActivity : Activity() {
         showGuide("starting")
         Thread {
             var up = isUp()
-            if (up && backendVersion() != BuildConfig.VERSION_NAME) {
-                // An older backend is still running in Termux, so the editor would show the old version. Stop it and update.
-                stopBackend()
-                up = isUp()
-                prefs.edit().putString("setupVersion", "").apply()
-            }
             if (!up) {
                 if (!startBackendIntent()) {
                     setStatusError(
@@ -221,16 +213,7 @@ class MainActivity : Activity() {
                         Thread {
                             try {
                                 c.soTimeout = 60000
-                                c.use {
-                                    val reader = it.getInputStream().bufferedReader()
-                                    val first = reader.readLine() ?: return@use
-                                    if (first.startsWith("GET ")) {
-                                        serveBackend(it, reader, first)
-                                    } else {
-                                        onStatusLine(first)
-                                        reader.forEachLine { l -> onStatusLine(l) }
-                                    }
-                                }
+                                c.use { it.getInputStream().bufferedReader().forEachLine { l -> onStatusLine(l) } }
                             } catch (e: Exception) {
                                 // the sender went away
                             }
@@ -242,31 +225,6 @@ class MainActivity : Activity() {
             }.start()
         } catch (e: Exception) {
             // The port is taken. The app still works, it just cannot show live progress.
-        }
-    }
-
-    // Termux asks for the editor backend here (curl to 127.0.0.1), so setup does not depend on reaching github.com.
-    // The backend is packed inside the app, and it is always the version that matches this app.
-    private fun serveBackend(c: Socket, reader: java.io.BufferedReader, requestLine: String) {
-        while (true) {
-            val h = reader.readLine() ?: break
-            if (h.isEmpty()) break
-        }
-        val out = c.getOutputStream()
-        fun reply(code: String, body: ByteArray, type: String) {
-            out.write(("HTTP/1.0 $code\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n").toByteArray())
-            out.write(body)
-            out.flush()
-        }
-        if (!requestLine.contains("/backend.tar.gz") || !requestLine.contains("token=" + tokenOrNew())) {
-            reply("403 Forbidden", "no".toByteArray(), "text/plain")
-            return
-        }
-        try {
-            val bytes = assets.open("backend.tar.gz").use { it.readBytes() }
-            reply("200 OK", bytes, "application/gzip")
-        } catch (e: Exception) {
-            reply("404 Not Found", "This app has no bundled backend".toByteArray(), "text/plain")
         }
     }
 
@@ -309,37 +267,6 @@ class MainActivity : Activity() {
         true
     } catch (e: Exception) {
         false
-    }
-
-    // The version of the backend that is running in Termux, or null if it is too old to say.
-    private fun backendVersion(): String? = try {
-        val c = URL("http://127.0.0.1:$PORT/version").openConnection() as HttpURLConnection
-        c.connectTimeout = 1500
-        c.readTimeout = 1500
-        val body = c.inputStream.bufferedReader().use { it.readText() }
-        JSONObject(body).optString("version", "").ifEmpty { null }
-    } catch (e: Exception) {
-        null
-    }
-
-    // Asks the running backend to stop, then waits a few seconds for the port to close.
-    private fun stopBackend() {
-        try {
-            val c = URL("http://127.0.0.1:$PORT/api/shutdown").openConnection() as HttpURLConnection
-            c.requestMethod = "POST"
-            c.connectTimeout = 1500
-            c.readTimeout = 1500
-            c.setRequestProperty("x-token", tokenOrNew())
-            c.doOutput = true
-            c.outputStream.use { it.write("{}".toByteArray()) }
-            c.responseCode
-        } catch (e: Exception) {
-            // Falls through: the Termux script also stops an old backend before it starts the new one.
-        }
-        for (i in 0 until 20) {
-            if (!isUp()) return
-            Thread.sleep(250)
-        }
     }
 
     private fun repo(): String {

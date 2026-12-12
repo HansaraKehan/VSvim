@@ -63,7 +63,10 @@ input,select,textarea{font:inherit}
 .vroot{height:100%}
 .dsplit,.psplit-row,.psplit-column{flex:none;position:relative;touch-action:none;z-index:3}
 .dsplit::before,.psplit-row::before,.psplit-column::before{content:'';position:absolute;inset:-7px}
-.dsplit-left,.dsplit-right{width:5px;cursor:col-resize}.dsplit-top,.dsplit-bottom{height:5px;cursor:row-resize}
+.dsplit-top::before,.dsplit-bottom::before{inset:-14px 0}.dsplit-left::before,.dsplit-right::before{inset:0 -14px}
+.dsplit-top::after,.dsplit-bottom::after{content:'';position:absolute;left:50%;top:50%;width:36px;height:4px;margin:-2px 0 0 -18px;border-radius:2px;background:var(--muted);opacity:.55}
+.dsplit-left::after,.dsplit-right::after{content:'';position:absolute;left:50%;top:50%;width:4px;height:36px;margin:-18px 0 0 -2px;border-radius:2px;background:var(--muted);opacity:.55}
+.dsplit-left,.dsplit-right{width:6px;cursor:col-resize}.dsplit-top,.dsplit-bottom{height:8px;cursor:row-resize}
 .psplit-column{height:3px;cursor:row-resize;background:var(--border)}.psplit-row{width:3px;cursor:col-resize;background:var(--border)}
 .dsplit:hover,.psplit-row:hover,.psplit-column:hover{background:var(--accent)}
 .ptabs{display:flex;align-items:center;flex:none;height:35px;padding:0 4px;border-bottom:1px solid var(--border)}
@@ -92,6 +95,13 @@ body.zen #titlebar,body.zen .actbar,body.zen .dock,body.zen #status,body.zen #ke
 #crumbs .codicon{font-size:12px}
 #stage{position:relative;flex:1;min-height:0;touch-action:none}
 #c{position:absolute;inset:0;width:100%;height:100%}
+#ovr{position:absolute;top:0;right:0;bottom:0;width:18px;z-index:4;touch-action:none}
+#ovr .ovr-thumb{position:absolute;right:3px;width:8px;border-radius:4px;background:rgba(160,160,160,.35);transition:background .15s}
+#ovr.drag .ovr-thumb{background:rgba(160,160,160,.65)}
+#ovr .ovr-mk{position:absolute;right:3px;width:12px;height:3px;border-radius:1px}
+#ovr .ovr-mk.e{background:var(--err)}#ovr .ovr-mk.w{background:var(--warn)}#ovr .ovr-mk.i{background:var(--info)}#ovr .ovr-mk.c{right:0;width:18px;height:2px;background:var(--fg);opacity:.55}
+#ovr .ovr-tip{position:absolute;right:26px;top:8px;padding:3px 8px;border-radius:4px;background:var(--widget);border:1px solid var(--border);font-size:12px;white-space:nowrap;display:none}
+#ovr .ovr-tip.show{display:block}
 #keys{display:flex;gap:4px;flex:none;padding:4px;background:var(--side);border-top:1px solid var(--border);overflow-x:auto;scrollbar-width:none}
 #keys button{flex:0 0 auto;min-width:42px;height:34px;padding:0 10px;border:1px solid var(--border);border-radius:4px;background:var(--input)}
 #keys button.on{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -104,6 +114,7 @@ body.zen #titlebar,body.zen .actbar,body.zen .dock,body.zen #status,body.zen #ke
 /* views */
 .row{display:flex;align-items:center;gap:6px;min-height:28px;padding-right:8px;cursor:pointer}
 .row:active{background:var(--hover)}.row.top{align-items:flex-start;padding-top:6px;padding-bottom:6px}
+.panes.row{align-items:stretch;gap:0;min-height:0;padding-right:0;cursor:auto}.panes.row:active{background:none}
 .row .sp{width:16px;flex:none}.row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row .nm.wrap{white-space:normal}
 .row .fi{color:var(--muted)}.row .dim{color:var(--muted);font-size:12px;margin-left:6px}
 .row .sv{width:18px;text-align:center;font-weight:600;flex:none}
@@ -126,7 +137,7 @@ body.zen #titlebar,body.zen .actbar,body.zen .dock,body.zen #status,body.zen #ke
 .tbtn{flex:none;padding:5px 10px;border-radius:4px;background:var(--btn);color:var(--btnFg)}
 .sev-error{color:var(--err)}.sev-warning{color:var(--warn)}.sev-info{color:var(--info)}.sev-lightbulb{color:var(--muted)}
 .st-M{color:var(--mod)}.st-A,.st-U{color:var(--add)}.st-D{color:var(--del)}.st-R,.st-C{color:var(--info)}
-.tstrip{display:flex}.tchip{height:24px;padding:0 8px;border-radius:4px;display:flex;align-items:center;gap:4px;color:var(--muted);text-transform:none;font-weight:400}.tchip.on{background:var(--hover);color:var(--fg)}
+.tstrip{display:flex}.vtools button.tchip,.ptright button.tchip{width:auto;min-width:36px;padding:0 8px}.tchip{flex:none;white-space:nowrap;height:24px;padding:0 8px;border-radius:4px;display:flex;align-items:center;gap:4px;color:var(--muted);text-transform:none;font-weight:400}.tchip.on{background:var(--hover);color:var(--fg)}
 .tbox{height:100%;padding:4px 0 0 8px}
 /* overlays */
 #layer{position:fixed;inset:0;pointer-events:none;z-index:30}#layer>*{pointer-events:auto}
@@ -136,6 +147,7 @@ body.zen #titlebar,body.zen .actbar,body.zen .dock,body.zen #status,body.zen #ke
 #dropzones{position:fixed;inset:0;z-index:25;pointer-events:none;display:none}#dropzones.show{display:block}
 .dz{position:fixed;display:flex;align-items:center;justify-content:center;background:rgba(0,120,212,.18);border:2px dashed var(--accent);color:#fff;font-weight:600;pointer-events:auto}
 .dz.drop-on{background:rgba(0,120,212,.45)}.pane.drop-on,.ai.drop-on{outline:2px solid var(--accent);outline-offset:-2px}
+.tdrop{position:fixed;display:none;z-index:39;pointer-events:none;background:rgba(0,120,212,.28);border:2px solid var(--accent)}
 .ghost{position:fixed;z-index:40;pointer-events:none!important;background:var(--accent);color:#fff;padding:4px 10px;border-radius:4px}
 #palette,#modal{position:fixed;inset:0;display:none;z-index:28;background:rgba(0,0,0,.4);align-items:flex-start;justify-content:center;padding-top:10vh}
 #palette.show,#modal.show{display:flex}
@@ -143,6 +155,10 @@ body.zen #titlebar,body.zen .actbar,body.zen .dock,body.zen #status,body.zen #ke
 #pal-list{max-height:52vh;overflow:auto;margin-top:6px}
 .qi{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:4px;cursor:pointer}.qi.sel{background:var(--sel);color:#fff}.qi .ql{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.qi .qd{color:var(--muted);font-size:12px;margin-left:8px}.qi.sel .qd{color:#ddd}.qi .qh{color:var(--muted);font-size:12px}
 #modal .bt{font-weight:600;margin-bottom:8px}#modal .bx{color:var(--muted);margin-bottom:8px;line-height:1.4;white-space:pre-wrap}#modal input{width:100%;background:var(--input);color:var(--fg);border:1px solid var(--border);border-radius:4px;padding:8px}
+#modal .fp-path{display:flex;gap:6px;margin-bottom:6px}#modal .fp-path button{padding:6px 12px;border-radius:4px;background:var(--hover)}
+#modal .fp-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}#modal .fp-chips button{padding:4px 10px;border-radius:12px;background:var(--hover);font-size:12px}
+#modal .fp-list{max-height:40vh;overflow:auto;border:1px solid var(--border);border-radius:4px}#modal .fp-row{display:flex;align-items:center;gap:8px;width:100%;padding:9px 10px;text-align:left}#modal .fp-row:active,#modal .fp-row:hover{background:var(--hover)}
+#modal .fp-msg{color:var(--muted);padding:10px;line-height:1.4;white-space:pre-wrap}#modal .fp-warn{color:#e5b94c;margin:6px 0;line-height:1.4}#modal .fp-warn button{margin-top:6px;padding:7px 12px;border-radius:4px;background:var(--btn);color:var(--btnFg)}
 #modal .br{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}#modal .br button{padding:7px 14px;border-radius:4px;background:var(--hover)}#modal .br .pri{background:var(--btn);color:var(--btnFg)}
 #page{position:fixed;inset:0;z-index:26;display:none;flex-direction:column;background:var(--editor)}#page.show{display:flex}
 .phead{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);background:var(--side)}.phead .search{flex:1}
@@ -159,6 +175,23 @@ body.zen #titlebar,body.zen .actbar,body.zen .dock,body.zen #status,body.zen #ke
 #toast{position:fixed;left:8px;right:8px;bottom:56px;z-index:35;padding:10px 12px;border-radius:4px;background:var(--widget);border:1px solid var(--border);opacity:0;pointer-events:none;transition:opacity .15s}#toast.show{opacity:1}
 #ta{position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none}
 @media (max-width:600px){.pnav{width:104px}.pnav button{padding:7px 8px}}
+.cp{display:flex;flex-direction:column;min-height:100%}.cp-row{display:flex;flex-wrap:wrap;gap:8px;padding:6px 12px}
+.cp-code{margin:6px 12px;padding:12px;text-align:center;font:700 26px/1 monospace;letter-spacing:4px;background:var(--bg2,#0003);border:1px dashed var(--border,#888);border-radius:6px;user-select:all;-webkit-user-select:all}
+.cp-msgs{flex:1;min-height:80px;max-height:55vh;overflow:auto;padding:4px 8px}
+.cp-m{position:relative;margin:6px 0;padding:8px 10px;border-radius:6px;white-space:pre-wrap;word-break:break-word;user-select:text;-webkit-user-select:text;font-size:13px}
+.cp-m.user{background:var(--btn);color:var(--btnFg)}.cp-m.assistant{background:#8883}
+.cp-mc{display:block;margin-top:6px;font-size:11px;padding:2px 8px}
+.cp-in{display:flex;gap:6px;padding:8px;align-items:flex-end}.cp-q{flex:1;resize:none}
+.cp-auth{padding:0 4px}.cp .bad{color:var(--err,#f14c4c)}
+#wtabs{position:absolute;inset:0;pointer-events:none;z-index:3}
+.wtbar{position:absolute;display:flex;overflow-x:auto;scrollbar-width:none;pointer-events:auto;background:var(--tabOff);border-bottom:1px solid var(--border);box-sizing:border-box}
+.wtbar .tab{padding:0 6px 0 10px;gap:6px;font-size:13px}.wtbar:not(.focus) .tab.active{border-top-color:var(--border)}
+body.wsplit #tabs{display:none}
+/* Interface text is never selected or copied by a touch drag. Only fields and a few read-only blocks allow it. */
+html,body,#app,.xterm,.tbox,.xterm *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+input,textarea,[contenteditable],.cp-m,.cp-m *,.cp-code,.logt,.sel{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.xterm-helper-textarea{-webkit-user-select:text;user-select:text}
+#tabs,#tabs *,.wtbar,.wtbar *,.vtools,.vtools *{touch-action:pan-x}
 </style>
 </head>
 <body>
@@ -179,7 +212,7 @@ body.zen #titlebar,body.zen .actbar,body.zen .dock,body.zen #status,body.zen #ke
         <div id="editor-area">
           <div id="tabs-row"><div id="tabs"></div><div id="tab-actions"></div></div>
           <div id="crumbs"></div>
-          <div id="stage"><canvas id="c"></canvas></div>
+          <div id="stage"><canvas id="c"></canvas><div id="wtabs"></div></div>
         </div>
         <section class="dock dock-bottom" id="dock-bottom" hidden></section>
       </div>
@@ -771,7 +804,7 @@ const { encode, Decoder } = __mods["msgpack"];
 const { createDemo } = __mods["demo"];
 
 const token = new URLSearchParams(location.search).get('token') || '';
-const handlers = { open: [], close: [], redraw: [] };
+const handlers = { open: [], close: [], redraw: [], notify: [] };
 const on = (ev, fn) => handlers[ev].push(fn);
 const emit = (ev, a) => handlers[ev].forEach((fn) => fn(a));
 
@@ -818,6 +851,7 @@ const lua = (code, args) => call('nvim_exec_lua', [code, args || []]);
 function onMessage(m) {
   if (!Array.isArray(m)) return;
   if (m[0] === 2 && m[1] === 'redraw') emit('redraw', m[2]);
+  else if (m[0] === 2) emit('notify', { method: m[1], params: m[2] });
   else if (m[0] === 1) { const cb = pending.get(m[1]); if (cb) { pending.delete(m[1]); cb(m[2], m[3]); } }
   else if (m[0] === 0) send([1, m[1], 'not supported', null]);
 }
@@ -1077,7 +1111,7 @@ let family = 'Consolas, \"Courier New\"' + FALLBACK;
 let weight = 'normal', stroke = 0;
 let lineHeight = 0, cursorStyle = 'line', cursorBlinking = 'blink', vscodeMode = true;
 let interceptor = null;
-const hooks = { fontStep: null };
+const hooks = { fontStep: null, longPress: null, scrolled: null };
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -1388,31 +1422,84 @@ function mouse(button, action, x, y) {
   const col = Math.max(0, Math.min(cols - 1, Math.floor((x - r.left) / cw)));
   notify('nvim_input_mouse', [button, action, '', 0, row, col]);
 }
-let tp = null;
+// Finger movement is multiplied so a short swipe moves a useful distance, and a flick keeps going (momentum).
+// One wheel notch scrolls 3 lines in Neovim (the 'mousescroll' default).
+const SCROLL_GAIN = 2.2;
+let tp = null, scrollAcc = 0, fling = 0;
+function scrollPx(px, x, y) {
+  scrollAcc += px * SCROLL_GAIN;
+  const step = ch * 3;
+  let n = 0;
+  while (Math.abs(scrollAcc) >= step && n < 8) {
+    const up = scrollAcc > 0;
+    mouse('wheel', up ? 'up' : 'down', x, y);
+    scrollAcc -= up ? step : -step;
+    n++;
+  }
+  if (n === 8) scrollAcc = 0;
+  if (n && hooks.scrolled) hooks.scrolled();
+}
+function stopFling() { if (fling) { cancelAnimationFrame(fling); fling = 0; } }
+function startFling(v, x, y) {
+  // v: pixels per millisecond, the speed of the finger when it lifted
+  let last = performance.now();
+  const frame = (now) => {
+    const dt = Math.min(48, now - last); last = now;
+    scrollPx(v * dt, x, y);
+    v *= Math.pow(0.94, dt / 16);
+    if (Math.abs(v) > 0.04) fling = requestAnimationFrame(frame); else fling = 0;
+  };
+  fling = requestAnimationFrame(frame);
+}
 stage.addEventListener('touchstart', (e) => {
+  stopFling();
   const t = e.touches[0];
-  tp = { x: t.clientX, y: t.clientY, ly: t.clientY, acc: 0, moved: false, t: Date.now() };
+  tp = { x: t.clientX, y: t.clientY, ly: t.clientY, moved: false, long: false, t: Date.now(), samples: [[performance.now(), t.clientY]] };
+  scrollAcc = 0;
+  // Press and hold: put the cursor there and offer Paste, Copy, Cut and Select All.
+  const press = tp;
+  press.timer = setTimeout(() => {
+    if (tp !== press || press.moved || !hooks.longPress) return;
+    press.long = true;
+    mouse('left', 'press', press.x, press.y);
+    mouse('left', 'release', press.x, press.y);
+    try { if (navigator.vibrate) navigator.vibrate(15); } catch (err) { /* not supported */ }
+    hooks.longPress(press.x, press.y);
+  }, 550);
 }, { passive: true });
 stage.addEventListener('touchmove', (e) => {
   if (!tp) return;
   e.preventDefault();
-  const t = e.touches[0], step = ch * 3;
-  tp.acc += t.clientY - tp.ly; tp.ly = t.clientY;
-  if (Math.abs(t.clientY - tp.y) > 10) tp.moved = true;
-  while (Math.abs(tp.acc) >= step) {
-    const up = tp.acc > 0;
-    mouse('wheel', up ? 'up' : 'down', tp.x, tp.y);
-    tp.acc -= up ? step : -step;
-  }
+  const t = e.touches[0];
+  if (Math.abs(t.clientY - tp.y) > 10) { tp.moved = true; clearTimeout(tp.timer); }
+  if (tp.moved) scrollPx(t.clientY - tp.ly, tp.x, tp.y);
+  tp.ly = t.clientY;
+  const now = performance.now();
+  tp.samples.push([now, t.clientY]);
+  while (tp.samples.length > 2 && now - tp.samples[0][0] > 100) tp.samples.shift();
 }, { passive: false });
-stage.addEventListener('touchend', () => {
-  if (tp && !tp.moved && Date.now() - tp.t < 500) {
+stage.addEventListener('touchend', (e) => {
+  if (tp) clearTimeout(tp.timer);
+  if (tp && tp.long) {
+    if (e.cancelable) e.preventDefault();
+  } else if (tp && !tp.moved && Date.now() - tp.t < 500) {
     mouse('left', 'press', tp.x, tp.y);
     mouse('left', 'release', tp.x, tp.y);
+    // Without this the browser sends a mouse click next, which moves focus off the keyboard input and hides the keyboard.
+    if (e.cancelable) e.preventDefault();
     ta.focus();
+  } else if (tp && tp.moved && tp.samples.length > 1) {
+    const f = tp.samples[0], l = tp.samples[tp.samples.length - 1];
+    const v = (l[1] - f[1]) / Math.max(1, l[0] - f[0]);
+    if (Math.abs(v) > 0.25 && performance.now() - l[0] < 80) startFling(v, tp.x, tp.y);
   }
   tp = null;
 });
+stage.addEventListener('touchcancel', () => { if (tp) clearTimeout(tp.timer); tp = null; });
+// No system text menu or magnifier on the canvas: the editor shows its own menu on a long press.
+stage.addEventListener('contextmenu', (e) => e.preventDefault());
+// A mouse or pen: keep the keyboard input focused when the editor is clicked.
+stage.addEventListener('mousedown', (e) => { e.preventDefault(); ta.focus(); });
 
 // ---- extra keys row ----
 const setFont = (n) => { if (hooks.fontStep) hooks.fontStep(n); };
@@ -1460,9 +1547,10 @@ function configureGrid(o) {
 }
 const setKeyInterceptor = (fn) => { interceptor = fn; };
 const focusEditor = () => ta.focus();
+const gridMetrics = () => ({ cw, ch });
 const fontPixels = () => fontPx;
 
-return { hooks, configureGrid, setKeyInterceptor, focusEditor, fontPixels };
+return { hooks, configureGrid, setKeyInterceptor, focusEditor, gridMetrics, fontPixels };
 })();
 __mods["settings"] = (function () {
 'use strict';
@@ -1498,6 +1586,7 @@ const DEFS = [
   D('editor.renderLineHighlight', 'enum', 'line', TE, 'Display', 'Controls how the current line is highlighted.', { enum: ['none', 'gutter', 'line', 'all'] }),
   D('editor.rulers', 'array', [], TE, 'Display', 'Vertical rulers drawn after a number of columns, for example 80, 120.'),
   D('editor.matchBrackets', 'enum', 'always', TE, 'Display', 'Highlight matching brackets.', { enum: ['always', 'near', 'never'] }),
+  D('nvgui.overviewRuler', 'boolean', true, TE, 'Display', 'Show the position bar on the right edge of the editor. It shows where you are in the file, marks errors and warnings, and can be dragged to jump.'),
   D('editor.minimap.enabled', 'boolean', true, TE, 'Display', 'Controls whether the minimap is shown.', N),
   D('editor.scrollBeyondLastLine', 'boolean', true, TE, 'Display', 'Controls whether the editor scrolls beyond the last line.', N),
   D('editor.smoothScrolling', 'boolean', false, TE, 'Display', 'Animate scrolling.', N),
@@ -1675,7 +1764,7 @@ const DEFAULT_KEYS = [
   ['ctrl+shift+d', 'workbench.view.debug'], ['ctrl+shift+x', 'workbench.view.extensions'],
   ['ctrl+shift+m', 'workbench.actions.view.problems'], ['ctrl+shift+u', 'workbench.action.output.toggleOutput'],
   ['ctrl+shift+y', 'workbench.debug.action.toggleRepl'],
-  ['ctrl+s', 'workbench.action.files.save'], ['ctrl+shift+s', 'workbench.action.files.saveAs'], ['ctrl+k s', 'workbench.action.files.saveAll'],
+  ['ctrl+s', 'workbench.action.files.save'], ['ctrl+shift+s', 'workbench.action.files.saveAs'], ['ctrl+k s', 'workbench.action.files.saveAll'], ['ctrl+k ctrl+o', 'workbench.action.files.openFolder'],
   ['ctrl+n', 'workbench.action.files.newUntitledFile'], ['ctrl+o', 'workbench.action.files.openFile'],
   ['ctrl+w', 'workbench.action.closeActiveEditor'], ['ctrl+f4', 'workbench.action.closeActiveEditor'],
   ['ctrl+pagedown', 'workbench.action.nextEditor'], ['ctrl+pageup', 'workbench.action.previousEditor'],
@@ -1830,6 +1919,7 @@ const COMMANDS = [
   { id: 'workbench.view.search', cat: VIEW, title: 'Show Search', js: 'view', arg: 'search' },
   { id: 'workbench.view.scm', cat: VIEW, title: 'Show Source Control', js: 'view', arg: 'scm' },
   { id: 'workbench.view.debug', cat: VIEW, title: 'Show Run and Debug', js: 'view', arg: 'debug' },
+  { id: 'workbench.view.copilot', cat: VIEW, title: 'Show Copilot', js: 'view', arg: 'copilot' },
   { id: 'workbench.view.extensions', cat: VIEW, title: 'Show Extensions', js: 'view', arg: 'extensions' },
   { id: 'workbench.actions.view.problems', cat: VIEW, title: 'Toggle Problems', js: 'view', arg: 'problems' },
   { id: 'workbench.action.output.toggleOutput', cat: VIEW, title: 'Toggle Output', js: 'view', arg: 'output' },
@@ -1842,6 +1932,7 @@ const COMMANDS = [
   { id: 'workbench.action.files.newUntitledFile', cat: FILE, title: 'New Untitled Text File', ex: 'enew' },
   { id: 'explorer.newFile', cat: FILE, title: 'New File...', js: 'newFile' },
   { id: 'workbench.action.files.openFile', cat: FILE, title: 'Open File...', js: 'palette', arg: '' },
+  { id: 'workbench.action.files.openFolder', cat: FILE, title: 'Open Folder...', js: 'openFolder' },
   { id: 'workbench.action.files.save', cat: FILE, title: 'Save', ex: 'write' },
   { id: 'workbench.action.files.saveAs', cat: FILE, title: 'Save As...', js: 'saveAs' },
   { id: 'workbench.action.files.saveAll', cat: FILE, title: 'Save All', ex: 'wall' },
@@ -1932,7 +2023,7 @@ const i = (label, command, extra) => Object.assign({ label, command }, extra || 
 const MENUS = [
   { id: 'file', label: 'File', items: [
     i('New Text File', 'workbench.action.files.newUntitledFile'), i('New File...', 'explorer.newFile'), i('New Window', null), S,
-    i('Open File...', 'workbench.action.files.openFile'), i('Open Folder...', null), i('Open Workspace from File...', null), i('Open Recent', null), S,
+    i('Open File...', 'workbench.action.files.openFile'), i('Open Folder...', 'workbench.action.files.openFolder'), i('Open Workspace from File...', null), i('Open Recent', null), S,
     i('Save', 'workbench.action.files.save'), i('Save As...', 'workbench.action.files.saveAs'), i('Save All', 'workbench.action.files.saveAll'), S,
     i('Auto Save', 'workbench.action.toggleAutoSave'), i('Revert File', 'workbench.action.files.revert'), S,
     i('Close Editor', 'workbench.action.closeActiveEditor'), i('Close Folder', null), i('Close Window', null), S,
@@ -1969,7 +2060,7 @@ const MENUS = [
       i('Split Right', 'workbench.action.splitEditor'), i('Split Down', 'workbench.action.splitEditorDown'), i('Close Group', 'workbench.action.closeEditorGroup'),
     ] }, S,
     i('Explorer', 'workbench.view.explorer'), i('Search', 'workbench.view.search'), i('Source Control', 'workbench.view.scm'),
-    i('Run', 'workbench.view.debug'), i('Extensions', 'workbench.view.extensions'), S,
+    i('Run', 'workbench.view.debug'), i('Extensions', 'workbench.view.extensions'), i('Copilot', 'workbench.view.copilot'), S,
     i('Problems', 'workbench.actions.view.problems'), i('Output', 'workbench.action.output.toggleOutput'),
     i('Debug Console', 'workbench.debug.action.toggleRepl'), i('Terminal', 'workbench.action.terminal.toggleTerminal'), S,
     i('Word Wrap', 'editor.action.toggleWordWrap'), i('Line Numbers', 'editor.action.toggleLineNumbers'),
@@ -2015,26 +2106,6 @@ return { MENUS, walk };
 __mods["actions"] = (function () {
 'use strict';
 // Commands shown in the palette and the Commands view. The UI shows title and description, never the command.
-const RUN_FILE = `
-local f = vim.fn.expand('%:p')
-if f == '' then return vim.notify('Save the file first', vim.log.levels.WARN) end
-vim.cmd('silent! write')
-local q = vim.fn.shellescape(f)
-local o = vim.fn.shellescape(vim.fn.tempname())
-local ft = vim.bo.filetype
-local cmds = {
-  python = 'python3 ' .. q, javascript = 'node ' .. q, typescript = 'npx --yes tsx ' .. q,
-  sh = 'bash ' .. q, bash = 'bash ' .. q, go = 'go run ' .. q, java = 'java ' .. q,
-  c = 'gcc ' .. q .. ' -o ' .. o .. ' && ' .. o, cpp = 'g++ ' .. q .. ' -o ' .. o .. ' && ' .. o,
-  rust = 'rustc ' .. q .. ' -o ' .. o .. ' && ' .. o,
-}
-if ft == 'lua' then return vim.cmd('luafile ' .. vim.fn.fnameescape(f)) end
-local c = cmds[ft]
-if not c then return vim.notify('No run command for filetype "' .. ft .. '"', vim.log.levels.WARN) end
-vim.cmd('botright 12new')
-vim.cmd('terminal ' .. c)
-vim.cmd('normal! G')
-`;
 
 const next = (n) => `if vim.diagnostic.jump then vim.diagnostic.jump({ count = ${n}, float = true }) else vim.diagnostic.goto_${n > 0 ? 'next' : 'prev'}() end`;
 
@@ -2044,13 +2115,12 @@ if not ok then return vim.notify('Install the debugger from the Tools view first
 d.${call}`;
 
 const ACTIONS = [
-  { id: 'run', title: 'Run file', description: 'Run the current file in a terminal at the bottom', icon: 'play', lua: RUN_FILE },
   { id: 'save', title: 'Save', description: 'Write the current file to disk', icon: 'save', ex: 'write' },
   { id: 'save-all', title: 'Save all', description: 'Write every modified file to disk', icon: 'save-all', ex: 'wall' },
   { id: 'close-tab', title: 'Close tab', description: 'Close the current file', icon: 'close', ex: 'bdelete' },
   { id: 'next-tab', title: 'Next tab', description: 'Switch to the next open file', icon: 'arrow-right', ex: 'bnext' },
   { id: 'prev-tab', title: 'Previous tab', description: 'Switch to the previous open file', icon: 'arrow-left', ex: 'bprevious' },
-  { id: 'terminal', title: 'Open terminal', description: 'Open a shell in a panel at the bottom', icon: 'terminal', ex: 'botright 12new | terminal' },
+  { id: 'terminal', title: 'Open terminal', description: 'Open a shell in a panel at the bottom', icon: 'terminal', js: 'openTerminal' },
   { id: 'close-terminal', title: 'Close terminal', description: 'Close the terminal or output panel', icon: 'close', ex: 'bdelete!' },
   { id: 'definition', title: 'Go to definition', description: 'Jump to where the symbol under the cursor is defined', icon: 'symbol-method', lua: 'vim.lsp.buf.definition()' },
   { id: 'references', title: 'Find references', description: 'List everywhere the symbol under the cursor is used', icon: 'references', lua: 'vim.lsp.buf.references()' },
@@ -2076,9 +2146,7 @@ const ACTIONS = [
   { id: 'dbg-restart', title: 'Restart debugging', description: 'Stop and start the debug session again', icon: 'debug-restart', lua: dap('restart()') },
   { id: 'dbg-stop', title: 'Stop debugging', description: 'End the debug session', icon: 'debug-stop', lua: dap('terminate()') },
   { id: 'diff-close', title: 'Close diff view', description: 'Leave the side-by-side comparison with the last commit', icon: 'close', lua: "require('nvgui.git').close_diff()" },
-  { id: 'copilot-auth', title: 'Copilot: sign in', description: 'Sign in to GitHub Copilot (a code and a link appear at the bottom)', icon: 'github', ex: 'Copilot auth' },
-  { id: 'copilot-chat', title: 'Copilot: open chat', description: 'Ask Copilot about your code', icon: 'comment-discussion', ex: 'CopilotChat' },
-  { id: 'claude', title: 'Open Claude Code', description: 'Start Claude Code in a panel at the bottom', icon: 'sparkle', ex: 'botright 18new | terminal claude' },
+  { id: 'claude', title: 'Open Claude Code', description: 'Start Claude Code in a panel at the bottom', icon: 'sparkle', js: 'runClaude' },
 ];
 
 return { ACTIONS };
@@ -2090,7 +2158,7 @@ __mods["layoutmodel"] = (function () {
 const MAX_PANES = 4;
 const DOCKS = ['left', 'right', 'top', 'bottom'];
 const VIEW_KIND = {
-  explorer: 'side', search: 'side', scm: 'side', debug: 'side', extensions: 'side', commands: 'side',
+  explorer: 'side', search: 'side', scm: 'side', debug: 'side', extensions: 'side', copilot: 'side', commands: 'side',
   problems: 'panel', output: 'panel', 'debug-console': 'panel', terminal: 'panel',
 };
 const kindOf = (dock) => (dock === 'left' || dock === 'right' ? 'side' : 'panel');
@@ -2105,7 +2173,7 @@ function defaultLayout(narrow) {
       bottom: { visible: false, size: 220, dir: 'row', active: 0, panes: [{ view: 'problems', frac: 1 }] },
     },
     pins: {
-      side: ['explorer', 'search', 'scm', 'debug', 'extensions', 'commands'],
+      side: ['explorer', 'search', 'scm', 'debug', 'extensions', 'copilot', 'commands'],
       panel: ['problems', 'output', 'debug-console', 'terminal'],
     },
     maximized: null,
@@ -2132,6 +2200,10 @@ function normalize(input, known) {
   for (const s of ['side', 'panel']) {
     const list = Array.isArray(L.pins[s]) ? L.pins[s] : [];
     L.pins[s] = list.filter((v, i) => ok(v) && list.indexOf(v) === i);
+  }
+  if ((L.v | 0) < 2) {
+    L.v = 2;
+    if (ok('copilot') && !L.pins.side.includes('copilot')) { const at = L.pins.side.indexOf('commands'); L.pins.side.splice(at < 0 ? L.pins.side.length : at, 0, 'copilot'); }
   }
   if (L.maximized && !(L.docks[L.maximized] && L.docks[L.maximized].visible)) L.maximized = null;
   return L;
@@ -2407,9 +2479,13 @@ __mods["exec"] = (function () {
 const { call, lua } = __mods["rpc"];
 const { fail } = __mods["util"];
 
+// Handlers for specs that name a js action; filled in by ui.js once they exist.
+const execHooks = { js: {} };
+
 async function runSpec(spec) {
   try {
-    if (spec.ex) await call('nvim_command', [spec.ex]);
+    if (spec.js) { const h = execHooks.js[spec.js]; if (h) await h(spec.arg); else throw new Error('Not available yet'); }
+    else if (spec.ex) await call('nvim_command', [spec.ex]);
     else if (spec.lua) await lua(spec.lua);
   } catch (e) { fail(e); }
 }
@@ -2420,7 +2496,7 @@ vim.cmd('edit ' .. vim.fn.fnameescape(f))
 vim.api.nvim_win_set_cursor(0, { l, math.max(c - 1, 0) })
 `;
 
-return { runSpec, GOTO_LUA };
+return { execHooks, runSpec, GOTO_LUA };
 })();
 __mods["logic"] = (function () {
 'use strict';
@@ -2896,11 +2972,309 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
   ctx.onResize = fit;
   ctx.onSettings = () => sessions.forEach((s) => { const o = opts(); for (const k of Object.keys(o)) s.term.options[k] = o[k]; fit(); });
   ctx.newSession = addSession;
+  // Type a command into the current terminal (opens one if needed) and press Enter.
+  // o.raw: run it as typed (no clear, no exit-code line), o.cwd: go to that folder first. An empty command only opens a terminal.
+  ctx.runInTerminal = async (text, o) => {
+    o = o || {};
+    await new Promise((r) => setTimeout(r, 60)); // let the panel draw first, it opens the first session itself
+    if (!sessions.length) addSession();
+    const s = sessions[current];
+    if (!s) return;
+    for (let n = 0; n < 50 && s.ws.readyState !== 1; n++) await new Promise((r) => setTimeout(r, 100));
+    if (s.ws.readyState !== 1) return;
+    s.term.focus();
+    if (!text) return;
+    await new Promise((r) => setTimeout(r, 300));
+    const q = (x) => "'" + String(x).replace(/'/g, "'\\''") + "'";
+    const go = o.cwd ? 'cd ' + q(o.cwd) + ' && ' : '';
+    const line = o.raw ? go + text : 'clear; ' + text + '; rc=$?; echo; echo "[finished, exit code $rc]"';
+    s.ws.send(JSON.stringify({ t: 'i', d: line + '\r' }));
+  };
   ctx.sessions = () => sessions.length;
   ctx.focus = () => { if (sessions[current]) sessions[current].term.focus(); };
 } });
 
+// ---- Copilot ----
+// One view per extension: install, sign in, and use. The same pattern can host other extensions later.
+const copyText = (t) => {
+  try { if (window.Native && window.Native.copy) { window.Native.copy(t); return true; } } catch (e) { /* use the browser */ }
+  try { navigator.clipboard.writeText(t); return true; } catch (e) { return false; }
+};
+const AI = (fn, ...a) => lua("return require('nvgui.ai')." + fn + '(...)', a);
+registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', create(ctx) {
+  ctx.poll = 1500;
+  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><button class="tbtn cp-clear">Clear</button></div>' +
+    '<div class="cp-msgs"></div><div class="cp-auth"></div><div class="cp-in"><textarea class="search cp-q" rows="2" placeholder="Ask Copilot" autocapitalize="sentences"></textarea>' +
+    '<button class="tbtn cp-send">Send</button></div></div></div>';
+  const $q = (s) => ctx.el.querySelector(s);
+  const acct = $q('.cp-acct'), msgs = $q('.cp-msgs'), auth = $q('.cp-auth'), q = $q('.cp-q'), send = $q('.cp-send');
+  let tools = {}, info = null, sigAcct = '', sigMsgs = '', busy = false;
+
+  const installBtn = (id, label) => {
+    const t = tools[id] || {};
+    const wrap = el('div', 'cp-row');
+    if (t.state === 'running') wrap.append(el('div', 'act-d', 'Installing ' + esc(label) + '…'));
+    else {
+      const b = el('button', 'tbtn', t.state === 'failed' ? 'Retry install' : 'Install ' + label);
+      b.onclick = async () => { try { await api('/api/tools/install', { id }); } catch (e) { fail(e); } sigAcct = ''; ctx.draw(); };
+      wrap.append(b);
+    }
+    if (t.tail && t.tail.length && t.state !== 'ok') wrap.append(el('div', 'logt', esc(t.tail.join('\n'))));
+    return wrap;
+  };
+
+  const drawAcct = () => {
+    const i = info;
+    const key = JSON.stringify([i, Object.values(tools).map((t) => [t.state, t.installed, (t.tail || []).length])]);
+    if (key === sigAcct) return;
+    sigAcct = key;
+    acct.innerHTML = '';
+    acct.append(head('Account'));
+    if (!i) { acct.append(empty('Loading…')); return; }
+    if (!i.installed) {
+      acct.append(empty('Copilot is not installed yet. It adds inline suggestions while you type and needs a GitHub Copilot plan.'));
+      acct.append(installBtn('ai-copilot', 'Copilot'));
+      return;
+    }
+    const s = i.signin || { phase: 'idle' };
+    const inst = i.installer || {};
+    const signedIn = s.phase === 'done' || i.user;
+    if (!signedIn && i.nvim_ok === false) {
+      acct.append(empty('<span class="bad">Copilot needs Neovim 0.11 or newer. In Termux run: pkg upgrade neovim, then restart the editor backend.</span>'));
+      return;
+    }
+    if (!signedIn && tools['ai-deps'] && !tools['ai-deps'].installed) {
+      const names = 'Node.js 22 or newer, curl and unzip';
+      acct.append(empty('Copilot needs <b>' + esc(names) + '</b>. The app can install it for you (Termux downloads it, a few minutes).'));
+      acct.append(installBtn('ai-deps', 'needed tools'));
+      return;
+    }
+    if (!signedIn && !i.consent) {
+      acct.append(empty('Copilot must download its helper program (about 10 MB) from <b>github.com</b> before it can run. Allow the download?'));
+      const r = el('div', 'cp-row');
+      const b = el('button', 'tbtn', 'Allow and download');
+      b.onclick = async () => { try { const x = await AI('allow_download'); if (x && x.error) toast(x.error); } catch (e) { fail(e); } sigAcct = ''; ctx.draw(); };
+      r.append(b);
+      acct.append(r);
+      return;
+    }
+    if (!signedIn && !i.running && inst.state === 'failed') {
+      acct.append(empty('<span class="bad">The download failed: ' + esc(inst.error || i.error || 'unknown error') + '</span>'));
+      const r = el('div', 'cp-row');
+      const b = el('button', 'tbtn', 'Try download again');
+      b.onclick = async () => { await AI('retry_download'); sigAcct = ''; ctx.draw(); };
+      r.append(b);
+      acct.append(r);
+      return;
+    }
+    if (!signedIn && !i.running && inst.state && inst.state !== 'ready' && inst.state !== 'idle') {
+      if (i.error) acct.append(empty('<span class="bad">' + esc(i.error) + '</span>'));
+      acct.append(empty(ic('loading', 'modifier-spin') + ' Preparing the Copilot helper (' + esc(inst.state) + ')… This can take a few minutes on mobile data. Do not press Start over unless it has been stuck for more than five minutes.'));
+      const r = el('div', 'cp-row');
+      const b = el('button', 'tbtn', 'Start over');
+      b.onclick = async () => { await AI('retry_download'); sigAcct = ''; ctx.draw(); };
+      r.append(b);
+      acct.append(r);
+      return;
+    }
+    if (i.error) acct.append(empty('<span class="bad">' + esc(i.error) + '</span>'));
+    if (s.phase === 'done' || i.user) {
+      acct.append(el('div', 'row top', '<span class="ico">' + ic('check', 'ok') + '</span><span class="nm wrap"><div class="act-t">Signed in' + (i.user ? ' as ' + esc(i.user) : '') + '</div><div class="act-d">Suggestions appear as you type. Accept with Alt+L.</div></span>'));
+      const r = el('div', 'cp-row');
+      const t = el('button', 'tbtn', i.enabled === false ? 'Turn suggestions on' : 'Turn suggestions off');
+      t.onclick = async () => { await AI('toggle', i.enabled === false); sigAcct = ''; ctx.draw(); };
+      const o = el('button', 'tbtn', 'Sign out');
+      o.onclick = async () => { await AI('signout'); sigAcct = ''; ctx.draw(); };
+      r.append(t, o);
+      acct.append(r);
+    } else if (s.phase === 'waiting') {
+      acct.append(empty('1. Copy the code. 2. Open GitHub and paste it. 3. Approve. This page updates by itself.'));
+      const code = el('div', 'cp-code', esc(s.code));
+      code.onclick = () => toast(copyText(s.code) ? 'Code copied' : 'Select the code to copy it');
+      acct.append(code);
+      const r = el('div', 'cp-row');
+      const c = el('button', 'tbtn', 'Copy code');
+      c.onclick = () => toast(copyText(s.code) ? 'Code copied' : 'Select the code to copy it');
+      const g = el('button', 'tbtn', 'Open GitHub');
+      g.onclick = () => { copyText(s.code); if (window.Native && window.Native.openUrl) window.Native.openUrl(s.url); else window.open(s.url, '_blank'); };
+      const x = el('button', 'tbtn', 'Cancel');
+      x.onclick = async () => { await AI('signin_cancel'); sigAcct = ''; ctx.draw(); };
+      r.append(c, g, x);
+      acct.append(r);
+      acct.append(empty(esc(s.url)));
+    } else {
+      if (s.phase === 'error') acct.append(empty('<span class="bad">' + esc(s.error || 'Sign-in failed') + '</span>'));
+      acct.append(empty(s.phase === 'starting' ? 'Starting sign-in…' : 'Not signed in.'));
+      if (s.phase !== 'starting') {
+        const r = el('div', 'cp-row');
+        const b = el('button', 'tbtn', 'Sign in with GitHub');
+        b.onclick = async () => { await AI('signin'); sigAcct = ''; ctx.draw(); };
+        r.append(b);
+        acct.append(r);
+      }
+    }
+  };
+
+  const drawChat = () => {
+    const i = info;
+    const chatBox = $q('.cp-chat');
+    chatBox.style.display = i && i.installed ? '' : 'none';
+    if (!i || !i.installed) return;
+    const c = i.chat || { messages: [], phase: 'idle' };
+    const key = JSON.stringify([c, i.chat_installed]);
+    if (key === sigMsgs) return;
+    sigMsgs = key;
+    msgs.innerHTML = '';
+    if (!i.chat_installed) {
+      msgs.append(empty('Chat is not installed yet.'));
+      msgs.append(installBtn('ai-chat', 'Copilot Chat'));
+    } else if (!(c.messages || []).length) msgs.append(empty('Ask about your code. The open file is not sent unless you paste it.'));
+    for (const m of c.messages || []) {
+      const d = el('div', 'cp-m ' + m.role, '');
+      d.textContent = m.text;
+      if (m.role === 'assistant') {
+        const cp = el('button', 'tbtn cp-mc', 'Copy');
+        cp.onclick = () => toast(copyText(m.text) ? 'Copied' : 'Could not copy');
+        d.append(cp);
+      }
+      msgs.append(d);
+    }
+    if (c.phase === 'thinking') msgs.append(empty(ic('loading', 'modifier-spin') + ' Copilot is thinking…'));
+    if (c.phase === 'error') msgs.append(empty('<span class="bad">' + esc(c.error || 'Chat failed') + '</span>'));
+    auth.innerHTML = '';
+    if (c.auth && c.auth.code) {
+      auth.append(empty('Chat needs its own GitHub sign-in. Copy the code and approve it on GitHub.'));
+      const code = el('div', 'cp-code', esc(c.auth.code));
+      code.onclick = () => toast(copyText(c.auth.code) ? 'Code copied' : 'Select the code');
+      const g = el('button', 'tbtn', 'Open GitHub');
+      g.onclick = () => { copyText(c.auth.code); if (window.Native && window.Native.openUrl) window.Native.openUrl(c.auth.url); else window.open(c.auth.url, '_blank'); };
+      auth.append(code, g);
+    }
+    msgs.scrollTop = msgs.scrollHeight;
+  };
+
+  const doSend = async () => {
+    const t = q.value.trim();
+    if (!t || busy) return;
+    busy = true;
+    const hist = ((info && info.chat && info.chat.messages) || []).slice(-6).map((m) => (m.role === 'user' ? 'User: ' : 'Assistant: ') + m.text).join('\n');
+    q.value = '';
+    try { await AI('chat_ask', t, hist); } catch (e) { fail(e); }
+    busy = false; sigMsgs = ''; ctx.draw();
+  };
+  send.onclick = doSend;
+  q.onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doSend(); } };
+  $q('.cp-clear').onclick = async () => { await AI('chat_clear'); sigMsgs = ''; ctx.draw(); };
+
+  ctx.draw = async () => {
+    const ok = fresh(ctx);
+    try {
+      const r = await api('/api/tools');
+      tools = {}; for (const t of r.tools) tools[t.id] = t;
+      info = await AI('info');
+      if (info && info.installed && !info.user && !(info.signin && info.signin.phase !== 'idle') && !ctx.checked) { ctx.checked = true; AI('refresh'); }
+    } catch (e) { if (ok()) { acct.innerHTML = ''; acct.append(empty(esc(e.message))); } return; }
+    if (!ok()) return;
+    drawAcct(); drawChat();
+  };
+} });
+
 return { VIEWS, registerView, refreshGit, DBG_LUA, debugState };
+})();
+__mods["folderpicker"] = (function () {
+'use strict';
+// The Open Folder dialog: browse folders on the backend (Termux home and, once allowed, the phone's storage) and pick one.
+const { $, esc, ic } = __mods["util"];
+const { api } = __mods["rpc"];
+
+// Resolves with the chosen absolute path, or null when cancelled.
+function pickFolder(start) {
+  return new Promise((resolve) => {
+    const m = $('modal');
+    let cur = start || '', data = null, asked = false, timer = 0, gone = false;
+    m.innerHTML = '<div class="box"><div class="bt">Open Folder</div>' +
+      '<div class="fp-path"><input id="fp-in" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="fp-go">Go</button></div>' +
+      '<div class="fp-chips" id="fp-chips"></div><div id="fp-warn"></div><div class="fp-list" id="fp-list"></div>' +
+      '<div class="br"><button id="fp-cancel">Cancel</button><button id="fp-ok" class="pri">Open this folder</button></div></div>';
+    m.classList.add('show');
+    const done = (v) => { gone = true; clearInterval(timer); m.classList.remove('show'); m.innerHTML = ''; resolve(v); };
+    $('fp-cancel').onclick = () => done(null);
+    $('fp-ok').onclick = () => { if (data && !data.error) done(data.path); };
+    $('fp-go').onclick = () => load($('fp-in').value.trim());
+    $('fp-in').addEventListener('keydown', (e) => { if (e.key === 'Enter') load($('fp-in').value.trim()); if (e.key === 'Escape') done(null); });
+
+    // Asks Termux to allow access to the phone's files. In the app this opens Termux and runs termux-setup-storage.
+    function askStorage() {
+      asked = true;
+      if (window.Native && window.Native.grantStorage) {
+        try { window.Native.grantStorage(); } catch (e) { /* shown below */ }
+      }
+      // Check again every two seconds, so the list fills in as soon as the permission is granted.
+      clearInterval(timer);
+      timer = setInterval(() => { if (!gone) load(cur, true); }, 2000);
+    }
+
+    function draw() {
+      const chips = $('fp-chips'), warn = $('fp-warn'), list = $('fp-list');
+      chips.innerHTML = '';
+      for (const s of data.shortcuts || []) {
+        const b = document.createElement('button');
+        b.textContent = s.label; b.onclick = () => load(s.path);
+        chips.append(b);
+      }
+      warn.innerHTML = '';
+      if (data.storage === 'denied') {
+        const hasNative = !!(window.Native && window.Native.grantStorage);
+        warn.className = 'fp-warn';
+        warn.innerHTML = esc(hasNative
+          ? (asked ? 'Waiting for permission. In Termux, tap Allow on the "files and media" dialog, then come back here. This list updates by itself.' : 'Termux needs permission to see your phone\'s files.')
+          : 'Termux cannot see your phone\'s files yet. In Termux run: termux-setup-storage, and tap Allow.');
+        if (hasNative) {
+          const b = document.createElement('button');
+          b.textContent = asked ? 'Ask again' : 'Allow access to phone files';
+          b.onclick = askStorage;
+          warn.append(document.createElement('br'), b);
+        }
+        if (hasNative && !asked) askStorage();
+      }
+      if (data.storage === 'ok' && asked) { asked = false; clearInterval(timer); }
+      list.innerHTML = '';
+      const row = (icon, label, path) => {
+        const b = document.createElement('button');
+        b.className = 'fp-row'; b.innerHTML = ic(icon) + '<span>' + esc(label) + '</span>';
+        b.onclick = () => load(path);
+        list.append(b);
+      };
+      if (data.parent) row('arrow-up', '..', data.parent);
+      if (data.error) {
+        const d = document.createElement('div');
+        d.className = 'fp-msg';
+        d.textContent = data.error === 'denied' ? 'This folder cannot be read. Termux has no permission for it.' : data.error === 'missing' ? 'This folder does not exist.' : data.error;
+        list.append(d);
+      } else if (!data.dirs.length) {
+        const d = document.createElement('div');
+        d.className = 'fp-msg'; d.textContent = 'No folders here. You can still open this one.';
+        list.append(d);
+      }
+      for (const n of data.dirs || []) row('folder', n, (data.path === '/' ? '' : data.path) + '/' + n);
+      $('fp-ok').disabled = !!data.error;
+    }
+
+    async function load(p, quiet) {
+      try {
+        const r = await api('/api/dirs?path=' + encodeURIComponent(p || ''));
+        if (gone) return;
+        data = r; cur = r.path; $('fp-in').value = r.path;
+        draw();
+      } catch (e) {
+        if (!quiet && !gone) { $('fp-list').innerHTML = ''; const d = document.createElement('div'); d.className = 'fp-msg'; d.textContent = e.message; $('fp-list').append(d); }
+      }
+    }
+    load(cur);
+  });
+}
+
+return { pickFolder };
 })();
 __mods["handlers"] = (function () {
 'use strict';
@@ -2913,8 +3287,52 @@ const { ACTIONS } = __mods["actions"];
 const { runSpec } = __mods["exec"];
 const { sideDocks } = __mods["apply"];
 const { VIEWS } = __mods["views"];
+const { pickFolder } = __mods["folderpicker"];
+
+// Runs the current file in the Terminal panel. Missing compilers or interpreters are installed after asking.
+async function runCurrentFile(c) {
+  try {
+    const [file, ft] = await lua("local f = vim.fn.expand('%:p'); if f ~= '' and vim.bo.buftype == '' then vim.cmd('silent! write') end; return { f, vim.bo.filetype, vim.bo.buftype }");
+    if (!file || (await lua("return vim.bo.buftype")) !== '') { toast('Open a file to run first'); return; }
+    if (ft === 'lua') { await call('nvim_command', ['luafile ' + file.replace(/ /g, '\\ ')]); return; }
+    let plan = await api('/api/run/plan', { file });
+    if (plan.error) { toast(plan.error); return; }
+    if (plan.needs && plan.needs.length) {
+      const names = plan.needs.map((n) => n.title).join(', ');
+      const ok = await dialog({ title: 'Install ' + names + '?', text: 'Running this file needs ' + names + ', which is not installed. Download and install it now? Termux does the download, it can take a few minutes.', ok: 'Install' });
+      if (!ok) return;
+      for (const n of plan.needs) {
+        await api('/api/tools/install', { id: n.id });
+        toast('Installing ' + n.title + '…');
+        const end = Date.now() + 20 * 60 * 1000;
+        for (;;) {
+          await new Promise((r) => setTimeout(r, 2000));
+          const t = ((await api('/api/tools')).tools || []).find((x) => x.id === n.id);
+          if (t && t.installed) break;
+          if (!t || t.state === 'failed' || Date.now() > end) {
+            await dialog({ title: 'Could not install ' + n.title, text: ((t && t.tail) || []).slice(-6).join('\n') || 'The install failed. Open the Extensions view for details.', buttons: [{ label: 'Close', value: true, primary: true }] });
+            return;
+          }
+        }
+      }
+      plan = await api('/api/run/plan', { file });
+      if (!plan.cmd) { toast(plan.error || 'Still cannot run this file'); return; }
+    }
+    await runInPanel(c, plan.cmd, {});
+  } catch (e) { fail(e); }
+}
+
+// Shows the Terminal panel and types a command there. Used by Run File and for everything Neovim would
+// otherwise open in an editor window (see nvim/lua/nvgui/termredirect.lua).
+async function runInPanel(c, cmd, o) {
+  c.wb.showView('terminal');
+  const i = c.wb.instance('terminal');
+  if (i && i.ctx.runInTerminal) await i.ctx.runInTerminal(cmd, o || {}); else toast('The terminal is not available');
+}
 
 async function writeClip(text) {
+  // The Android app copies through the system clipboard directly. Browsers block that API in a web view.
+  try { if (window.Native && window.Native.copy) { window.Native.copy(text); return true; } } catch (e) { /* fall back below */ }
   try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* fall back below */ }
   try {
     const t = document.createElement('textarea');
@@ -2928,6 +3346,7 @@ async function writeClip(text) {
   } catch (e) { return false; }
 }
 async function readClip() {
+  try { if (window.Native && window.Native.getClipboard) return String(window.Native.getClipboard() || ''); } catch (e) { /* fall back below */ }
   try { return await navigator.clipboard.readText(); } catch (e) { return null; }
 }
 
@@ -2971,6 +3390,17 @@ function createHandlers(c) {
       const n = await dialog({ title: 'New File', placeholder: 'folder/name.ext', input: true, ok: 'Create' });
       if (n && n.trim()) cmd('edit', (S.rootAbs || '.') + '/' + n.trim()).catch(fail);
     },
+    async openFolder() {
+      const p = await pickFolder(S.rootAbs || '');
+      if (!p) return;
+      await call('nvim_command', ['silent! wall']).catch(() => {});
+      try { await api('/api/root', { path: p }); } catch (e) { return fail(e); }
+      // Remember it for the next start of the backend, then reload so the explorer and editor use the new folder.
+      c.settings.set('nvgui.backend.projectFolder', p);
+      if (window.Native && window.Native.setBackendConfig) window.Native.setBackendConfig(!!c.settings.get('nvgui.backend.autoStart'), Math.round(c.settings.get('nvgui.backend.idleMinutes')), p);
+      toast('Opening ' + p);
+      setTimeout(() => location.reload(), 500);
+    },
     async saveAs() {
       const n = await dialog({ title: 'Save As', placeholder: 'path/name.ext', input: true, ok: 'Save', value: '' });
       if (!n || !n.trim()) return;
@@ -3009,7 +3439,9 @@ function createHandlers(c) {
     },
     selectAll: () => keys(vim() ? 'ggVG' : '<C-o>gg<C-o>VG<C-g>'),
     find: (replace) => keys(vim() ? (replace ? ':%s/' : '/') : (replace ? '<C-o>:%s/' : '<C-o>/')),
-    runFile: () => runSpec(ACTIONS.find((a) => a.id === 'run')),
+    runFile: () => runCurrentFile(c),
+    openTerminal: () => runInPanel(c, '', {}),
+    runClaude: () => runInPanel(c, 'claude', { raw: true }),
     about() {
       const e = S.env;
       dialog({ title: 'About', text: 'Nvim GUI ' + (c.version || '') + (e ? '\nConnected to ' + e.label + (e.nvim ? '\n' + e.nvim : '') + (e.node ? '\nNode ' + e.node : '') : ''), buttons: [{ label: 'OK', value: true, primary: true }] });
@@ -3027,7 +3459,7 @@ function createHandlers(c) {
   };
 }
 
-return { createHandlers };
+return { runInPanel, createHandlers };
 })();
 __mods["workbench"] = (function () {
 'use strict';
@@ -3101,13 +3533,17 @@ function createWorkbench(cb) {
     window.addEventListener('pointercancel', up);
   }
 
+  // The largest size a dock may have: the editor keeps room for its tab row and a few lines.
+  function limit(horizontal, wb) {
+    return Math.max(100, Math.round((horizontal ? wb.width - 140 : wb.height - 190)));
+  }
   function dockResizer(id) {
     const h = el('div', 'dsplit dsplit-' + id);
     h.onpointerdown = (e) => {
       const d = L.docks[id], dom = $('dock-' + id), wb = $('wb').getBoundingClientRect();
       const horizontal = id === 'left' || id === 'right';
       const sign = id === 'left' || id === 'top' ? 1 : -1;
-      const start = d.size, max = Math.round((horizontal ? wb.width : wb.height) * 0.85);
+      const max = limit(horizontal, wb), start = Math.min(d.size, max);
       let size = start;
       track(e, (dx, dy) => {
         size = Math.max(100, Math.min(max, start + sign * (horizontal ? dx : dy)));
@@ -3305,8 +3741,9 @@ function createWorkbench(cb) {
     dom.hidden = !shown;
     dom.className = 'dock dock-' + id + ' ' + kind + (auto ? ' ah ah-' + id : '') + (L.maximized === id ? ' max' : '');
     const horizontal = id === 'left' || id === 'right';
-    dom.style.width = horizontal ? d.size + 'px' : '';
-    dom.style.height = horizontal ? '' : d.size + 'px';
+    const cap = limit(horizontal, $('wb').getBoundingClientRect());
+    dom.style.width = horizontal ? Math.min(d.size, cap) + 'px' : '';
+    dom.style.height = horizontal ? '' : Math.min(d.size, cap) + 'px';
     dom.innerHTML = '';
     if (!shown) return;
 
@@ -3434,17 +3871,252 @@ function createWorkbench(cb) {
 
 return { createWorkbench };
 })();
+__mods["overview"] = (function () {
+'use strict';
+// The position bar on the right edge of the editor, like VS Code's scrollbar with its overview ruler:
+// a thumb that shows which part of the file is on screen, ticks for errors and warnings, and the cursor line.
+// Drag it to jump through a long file.
+const { lua } = __mods["rpc"];
+const { el } = __mods["util"];
+
+// Pure: where the thumb goes, as fractions of the bar height. Returns null when the whole file is visible.
+function thumbGeometry(top, bot, total) {
+  if (!(total > 0) || bot - top + 1 >= total) return null;
+  return { top: (top - 1) / total, height: (bot - top + 1) / total };
+}
+// Pure: the first visible line to ask for when the finger is at fraction f (0..1) of the bar, with the thumb centred on it.
+function topForFraction(f, visible, total) {
+  const max = Math.max(1, total - visible + 1);
+  return Math.max(1, Math.min(max, Math.round(f * total - visible / 2) + 1));
+}
+
+const JUMP_LUA = `
+local top = ...
+local win = vim.api.nvim_get_current_win()
+local h = vim.api.nvim_win_get_height(win)
+local total = vim.api.nvim_buf_line_count(0)
+top = math.max(1, math.min(top, total))
+local cur = vim.api.nvim_win_get_cursor(win)[1]
+local line = math.max(top, math.min(cur, math.min(total, top + h - 1)))
+vim.api.nvim_win_set_cursor(win, { line, 0 })
+vim.fn.winrestview({ topline = top })
+`;
+
+function createOverview(stage, onJump) {
+  const root = el('div', ''), thumb = el('div', 'ovr-thumb'), tip = el('div', 'ovr-tip'), marks = el('div', 'ovr-marks');
+  root.id = 'ovr';
+  root.append(marks, thumb, tip);
+  stage.append(root);
+  let st = { top: 1, bot: 1, total: 1, line: 1, marks: [] }, enabled = true, dragging = false, busy = false, want = null, tipTimer = 0;
+
+  function draw() {
+    root.hidden = !enabled;
+    if (!enabled) return;
+    const H = root.clientHeight || 1;
+    const g = thumbGeometry(st.top, st.bot, st.total);
+    thumb.hidden = !g;
+    if (g) { thumb.style.top = Math.round(g.top * H) + 'px'; thumb.style.height = Math.max(28, Math.round(g.height * H)) + 'px'; }
+    marks.innerHTML = '';
+    const add = (line, cls) => {
+      const m = el('i', 'ovr-mk ' + cls);
+      m.style.top = Math.min(H - 3, Math.round((line - 1) / Math.max(1, st.total) * H)) + 'px';
+      marks.append(m);
+    };
+    for (let i = 0; i + 1 < st.marks.length; i += 2) add(st.marks[i], st.marks[i + 1] === 1 ? 'e' : st.marks[i + 1] === 2 ? 'w' : 'i');
+    add(st.line, 'c');
+  }
+  function showTip(text) {
+    tip.textContent = text; tip.classList.add('show');
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => { if (!dragging) tip.classList.remove('show'); }, 900);
+  }
+  async function jump(top) {
+    want = top;
+    if (busy) return;
+    busy = true;
+    while (want !== null) {
+      const t = want; want = null;
+      try { await lua(JUMP_LUA, [t]); } catch (e) { /* the editor is busy */ }
+    }
+    busy = false;
+    if (onJump) onJump();
+  }
+  function at(e) {
+    const r = root.getBoundingClientRect();
+    const f = Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)));
+    const visible = st.bot - st.top + 1;
+    const top = topForFraction(f, visible, st.total);
+    st.top = top; st.bot = top + visible - 1;
+    draw();
+    showTip('Line ' + Math.min(st.total, top) + ' of ' + st.total);
+    jump(top);
+  }
+  root.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    dragging = true; root.classList.add('drag');
+    try { root.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    at(e);
+  });
+  root.addEventListener('pointermove', (e) => { if (dragging) at(e); });
+  const end = () => { dragging = false; root.classList.remove('drag'); showTip(''); tip.classList.remove('show'); };
+  root.addEventListener('pointerup', end);
+  root.addEventListener('pointercancel', end);
+  // The editor's own touch scrolling must not start from the bar.
+  for (const t of ['touchstart', 'touchmove', 'touchend']) root.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
+  new ResizeObserver(draw).observe(root);
+
+  return {
+    // s: { top, bot, total, line, marks: [line, severity, ...] }
+    update(s) {
+      if (dragging) return;
+      const changed = s.top !== st.top || s.bot !== st.bot || s.total !== st.total || s.line !== st.line || s.marks.join() !== st.marks.join();
+      st = s;
+      if (changed) draw();
+    },
+    enable(on) { enabled = !!on; draw(); },
+  };
+}
+
+return { thumbGeometry, topForFraction, createOverview };
+})();
+__mods["tabdrag"] = (function () {
+'use strict';
+// Drag an editor tab onto the editor to open it in a split: drop on the left, right, top or bottom part of a window to split
+// that window, or on its middle to show the tab there. Touch: press and hold the tab, then drag. Mouse: drag.
+const { lua } = __mods["rpc"];
+const { el, esc, $ } = __mods["util"];
+
+const WINDOWS_LUA = `
+local out = {}
+for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+  if vim.api.nvim_win_get_config(w).relative == '' then
+    local pos = vim.api.nvim_win_get_position(w)
+    out[#out + 1] = { w, pos[1], pos[2], vim.api.nvim_win_get_width(w), vim.api.nvim_win_get_height(w) }
+  end
+end
+return out
+`;
+const DROP_LUA = `
+local buf, win, zone = ...
+if win and win > 0 and vim.api.nvim_win_is_valid(win) then vim.api.nvim_set_current_win(win) end
+if zone == 'left' then vim.cmd('leftabove vsplit')
+elseif zone == 'right' then vim.cmd('rightbelow vsplit')
+elseif zone == 'top' then vim.cmd('leftabove split')
+elseif zone == 'bottom' then vim.cmd('rightbelow split') end
+vim.api.nvim_win_set_buf(0, buf)
+`;
+
+// Pure: which part of a rectangle the point is in. Returns 'left', 'right', 'top', 'bottom' (within 28% of that edge) or 'center'.
+function zoneAt(fx, fy) {
+  const E = 0.28;
+  const dl = fx, dr = 1 - fx, dt = fy, db = 1 - fy;
+  const m = Math.min(dl, dr, dt, db);
+  if (m > E) return 'center';
+  return m === dl ? 'left' : m === dr ? 'right' : m === dt ? 'top' : 'bottom';
+}
+// Pure: the part of a rectangle {x, y, w, h} that a drop in this zone would fill.
+function zoneRect(r, zone) {
+  if (zone === 'left') return { x: r.x, y: r.y, w: r.w / 2, h: r.h };
+  if (zone === 'right') return { x: r.x + r.w / 2, y: r.y, w: r.w / 2, h: r.h };
+  if (zone === 'top') return { x: r.x, y: r.y, w: r.w, h: r.h / 2 };
+  if (zone === 'bottom') return { x: r.x, y: r.y + r.h / 2, w: r.w, h: r.h / 2 };
+  return r;
+}
+
+let justDragged = 0;
+const tabDragJustEnded = () => Date.now() - justDragged < 400;
+
+// env: { stage, metrics: () => ({ cw, ch }), onDone: () => void, toast }
+function attachTabDrag(tab, buf, env) {
+  let timer = 0, armed = false, start = null, ghost = null, hint = null, wins = [], target = null;
+
+  function rects() {
+    const sr = env.stage.getBoundingClientRect(), m = env.metrics();
+    return wins.map((w) => ({ id: w[0], x: sr.left + w[2] * m.cw, y: sr.top + w[1] * m.ch, w: w[3] * m.cw, h: w[4] * m.ch }));
+  }
+  async function arm(x, y) {
+    armed = true;
+    try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) { /* not supported */ }
+    ghost = el('div', 'ghost', esc(tab.textContent.trim() || 'Tab'));
+    hint = el('div', 'tdrop');
+    $('layer').append(ghost, hint);
+    place(x, y);
+    try { wins = await lua(WINDOWS_LUA); } catch (e) { wins = []; }
+    over(x, y);
+  }
+  function place(x, y) { ghost.style.left = x + 12 + 'px'; ghost.style.top = y + 12 + 'px'; }
+  function over(x, y) {
+    if (!armed || !hint) return;
+    const all = rects();
+    let r = all.find((q) => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
+    const sr = env.stage.getBoundingClientRect();
+    if (!r && x >= sr.left && x <= sr.right && y >= sr.top && y <= sr.bottom) r = all[0] || { id: 0, x: sr.left, y: sr.top, w: sr.width, h: sr.height };
+    if (!r) { target = null; hint.style.display = 'none'; return; }
+    const zone = zoneAt((x - r.x) / r.w, (y - r.y) / r.h), z = zoneRect(r, zone);
+    target = { win: r.id, zone };
+    Object.assign(hint.style, { display: 'block', left: z.x + 'px', top: z.y + 'px', width: z.w + 'px', height: z.h + 'px' });
+    hint.dataset.zone = zone;
+  }
+  function finish(drop) {
+    clearTimeout(timer);
+    const was = armed, t = target;
+    armed = false; target = null;
+    if (ghost) ghost.remove();
+    if (hint) hint.remove();
+    ghost = hint = null;
+    if (was) {
+      justDragged = Date.now();
+      if (drop && t) lua(DROP_LUA, [buf, t.win, t.zone]).then(() => env.onDone && env.onDone()).catch((e) => env.toast(e.message || String(e)));
+    }
+    start = null;
+  }
+
+  // touch
+  tab.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    start = { x: t.clientX, y: t.clientY };
+    clearTimeout(timer);
+    timer = setTimeout(() => { if (start) arm(start.x, start.y); }, 320);
+  }, { passive: true });
+  tab.addEventListener('touchmove', (e) => {
+    const t = e.touches[0];
+    if (!armed) {
+      if (start && Math.hypot(t.clientX - start.x, t.clientY - start.y) > 8) { clearTimeout(timer); start = null; }
+      return;
+    }
+    if (e.cancelable) e.preventDefault();
+    place(t.clientX, t.clientY);
+    over(t.clientX, t.clientY);
+  }, { passive: false });
+  tab.addEventListener('touchend', (e) => { if (armed && e.cancelable) e.preventDefault(); finish(true); });
+  tab.addEventListener('touchcancel', () => finish(false));
+  // mouse
+  tab.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    const x0 = e.clientX, y0 = e.clientY;
+    const move = (ev) => {
+      if (!armed && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) arm(ev.clientX, ev.clientY);
+      if (armed) { place(ev.clientX, ev.clientY); over(ev.clientX, ev.clientY); }
+    };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); finish(true); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  });
+}
+
+return { zoneAt, zoneRect, tabDragJustEnded, attachTabDrag };
+})();
 __mods["ui"] = (function () {
 'use strict';
 // The interface around the editor: settings, shortcuts, menus, command palette, tabs, status bar and the workbench.
 const { on, isOpen, call, cmd, lua, api } = __mods["rpc"];
-const { configureGrid, setKeyInterceptor, focusEditor, hooks } = __mods["app"];
+const { configureGrid, setKeyInterceptor, focusEditor, hooks, gridMetrics } = __mods["app"];
 const { createSettings, parseJsonc, DEFS } = __mods["settings"];
 const { createKeymap, chordFromEvent, normalizeKey, label: keyLabel } = __mods["keys"];
 const { COMMANDS } = __mods["commands-data"];
 const { MENUS } = __mods["menus"];
 const { ACTIONS } = __mods["actions"];
-const { createHandlers } = __mods["handlers"];
+const { createHandlers, runInPanel } = __mods["handlers"];
 const { createWorkbench } = __mods["workbench"];
 const { VIEWS, refreshGit } = __mods["views"];
 const { THEMES, applyTheme, syntaxColors, previewColors, SYNTAX_LABELS } = __mods["themes"];
@@ -3452,9 +4124,11 @@ const { nvimOptions, gridOptions, menuBarMode, sideDocks, nvimTheme } = __mods["
 const { tabsFrom, baseName, fuzzy, prettyKey, languageName, crumbs } = __mods["logic"];
 const { $, esc, ic, btn, el, toast, fail, dialog, popupMenu, closePopup } = __mods["util"];
 const { S, bus } = __mods["state"];
-const { runSpec, GOTO_LUA } = __mods["exec"];
+const { runSpec, execHooks, GOTO_LUA } = __mods["exec"];
+const { createOverview } = __mods["overview"];
+const { attachTabDrag, tabDragJustEnded } = __mods["tabdrag"];
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.5';
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } },
@@ -3512,6 +4186,7 @@ handlers = createHandlers({
   openKeybindings: () => openKeybindings(),
   restartEditor: async () => { try { await api('/api/restart', {}); toast('Restarting the editor...'); } catch (e) { fail(e); } },
 });
+execHooks.js = handlers;
 for (const c of COMMANDS) {
   const run = c.js ? () => { const h = handlers[c.js]; if (!h) return toast('Not available yet'); return h(c.arg); } : () => runSpec(c);
   registry.set(c.id, { id: c.id, cat: c.cat, title: c.title, run });
@@ -3562,9 +4237,11 @@ function renderTabs() {
     const t = el('div', 'tab' + (active ? ' active' : ''),
       '<span>' + esc(baseName(b.name)) + '</span>' + (active && S.st.mod ? '<i class="dot"></i>' : '<span class="x">' + ic('close') + '</span>'));
     t.onclick = (e) => {
+      if (tabDragJustEnded()) return;
       if (e.target.closest('.x')) { if (active) runCommand('workbench.action.closeActiveEditor'); else cmd('bdelete', b.id).catch(fail); }
       else if (!active) cmd('buffer', b.id).catch(fail);
     };
+    attachTabDrag(t, b.id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast });
     box.append(t);
     if (active) setTimeout(() => t.scrollIntoView({ inline: 'nearest', block: 'nearest' }), 0);
   }
@@ -3617,6 +4294,21 @@ $('s-prob').onclick = () => runCommand('workbench.actions.view.problems');
 $('s-pos').onclick = () => openPalette(':');
 bus.on('scm', () => { renderStatus(); wb.render(); });
 
+const overview = createOverview($('stage'), () => pollStatus());
+// While scrolling the bar follows quickly instead of waiting for the next regular check.
+let scrollPoll = 0;
+hooks.scrolled = () => { if (!scrollPoll) scrollPoll = setTimeout(() => { scrollPoll = 0; pollStatus(); }, 90); };
+// Press and hold in the editor: Paste, Copy, Cut and Select All next to the finger.
+hooks.longPress = (x, y) => popupMenu([
+  { label: 'Paste', run: () => runCommand('editor.action.clipboardPasteAction') },
+  { label: 'Copy', run: () => runCommand('editor.action.clipboardCopyAction') },
+  { label: 'Cut', run: () => runCommand('editor.action.clipboardCutAction') },
+  { label: 'Select All', run: () => runCommand('editor.action.selectAll') },
+  '-',
+  { label: 'Show Keyboard', run: () => focusEditor() },
+  { label: 'Command Palette...', run: () => openPalette('>') },
+], x, y);
+
 const STATUS_LUA = `
 local d = { 0, 0 }
 if vim.diagnostic.count then local c = vim.diagnostic.count(0); d = { c[1] or 0, c[2] or 0 } end
@@ -3625,17 +4317,66 @@ local gc = vim.lsp.get_clients or vim.lsp.get_active_clients
 local n = #gc({ bufnr = 0 })
 local dbg = 0
 if package.loaded['dap'] and require('dap').session() then dbg = 1 end
-return { p[1], p[2] + 1, d[1], d[2], vim.bo.filetype, vim.bo.modified and 1 or 0, dbg, n, vim.api.nvim_buf_get_name(0) }
+local marks = {}
+if vim.diagnostic.get then
+  for _, x in ipairs(vim.diagnostic.get(0)) do
+    if #marks >= 600 then break end
+    marks[#marks + 1] = x.lnum + 1
+    marks[#marks + 1] = x.severity
+  end
+end
+return { p[1], p[2] + 1, d[1], d[2], vim.bo.filetype, vim.bo.modified and 1 or 0, dbg, n, vim.api.nvim_buf_get_name(0), vim.fn.line('w0'), vim.fn.line('w$'), vim.fn.line('$'), marks }
 `;
+let polling = false;
+// ---- one tab bar per split (VS Code style) ----
+let wtSig = '';
+function renderWinTabs(wins) {
+  const layer = $('wtabs');
+  const split = wins.length >= 2;
+  const sig = JSON.stringify(wins);
+  document.body.classList.toggle('wsplit', split);
+  if (sig === wtSig) return;
+  wtSig = sig;
+  layer.innerHTML = '';
+  if (!split) { renderTabs(); return; }
+  const m = gridMetrics();
+  for (const [win, row, col, width, , cur, tabs, focused] of wins) {
+    const bar = el('div', 'wtbar' + (focused ? ' focus' : ''));
+    Object.assign(bar.style, { left: col * m.cw + 'px', top: row * m.ch + 'px', width: width * m.cw + 'px', height: m.ch + 'px' });
+    for (const [id, name, mod] of tabs) {
+      const active = id === cur;
+      const t = el('div', 'tab wt' + (active ? ' active' : ''), '<span>' + esc(baseName(name) || '[No Name]') + '</span>' + (mod ? '<i class="dot"></i>' : '<span class="x">' + ic('close') + '</span>'));
+      t.onclick = async (e) => {
+        if (tabDragJustEnded()) return;
+        try {
+          await lua("return require('nvgui.wintabs').activate(...)", [win, id]);
+          if (e.target.closest('.x') || e.target.closest('.dot')) runCommand('workbench.action.closeActiveEditor');
+        } catch (err) { fail(err); }
+        pollStatus();
+      };
+      attachTabDrag(t, id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast });
+      bar.append(t);
+    }
+    for (const ev of ['touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel']) bar.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
+    layer.append(bar);
+  }
+}
+
 async function pollStatus() {
-  if (!isOpen() || document.hidden) return;
+  if (!isOpen() || document.hidden || polling) return;
+  polling = true;
   try {
     const r = await lua(STATUS_LUA);
     const before = S.st.mod + '|' + S.st.name;
     S.st = { line: r[0], col: r[1], err: r[2], warn: r[3], ft: r[4], mod: r[5], dbg: r[6], lsp: r[7], name: r[8] || '' };
     renderStatus();
-    if (before !== S.st.mod + '|' + S.st.name) renderTabs();
+    overview.enable(get('nvgui.overviewRuler'));
+    overview.update({ top: r[9], bot: r[10], total: r[11], line: r[0], marks: r[12] || [] });
+    const wins = await lua("return require('nvgui.wintabs').info()").catch(() => []);
+    renderWinTabs(Array.isArray(wins) ? wins : []);
+    if (before !== S.st.mod + '|' + S.st.name && !document.body.classList.contains('wsplit')) renderTabs();
   } catch (e) { /* editor busy or a prompt is open */ }
+  polling = false;
 }
 
 // ---- command palette and quick open ----
@@ -3998,6 +4739,12 @@ on('open', () => {
   closes = 0;
   pollStatus();
   refreshGit();
+});
+// Neovim asks for a terminal (Run File, :terminal, Claude Code): it always goes to the Terminal panel.
+on('notify', (m) => {
+  if (m.method !== 'nvgui_run') return;
+  const p = (Array.isArray(m.params) ? m.params[0] : m.params) || {};
+  runInPanel({ wb }, p.cmd || '', { raw: true, cwd: p.cwd || '' }).catch(fail);
 });
 let closes = 0, lastEnsure = 0;
 on('close', () => {

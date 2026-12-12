@@ -7,6 +7,23 @@ M.state = { signin = { phase = 'idle' }, chat = { phase = 'idle', messages = {} 
 
 local function installed(name) return uv.fs_stat((uv.os_homedir() or '') .. '/.nvgui/plugins/' .. name) ~= nil end
 
+-- Plugins installed from the GUI after Neovim started are not on the runtimepath yet. Add them now,
+-- otherwise require('copilot') fails and nothing ever starts until the editor is restarted.
+local function ensure_rtp()
+  local base = (uv.os_homedir() or '') .. '/.nvgui/plugins/'
+  local have = {}
+  for _, p in ipairs(vim.opt.rtp:get()) do have[p] = true end
+  for _, n in ipairs({ 'plenary.nvim', 'copilot.lua', 'CopilotChat.nvim', 'nvim-dap' }) do
+    local p = base .. n
+    if not have[p] and uv.fs_stat(p) then vim.opt.rtp:append(p) end
+  end
+end
+
+-- True while the helper is being downloaded, checked or unpacked.
+local function is_active(st)
+  return st ~= nil and st.state ~= nil and st.state ~= '' and st.state ~= 'idle' and st.state ~= 'ready' and st.state ~= 'failed'
+end
+
 -- Node 22 or newer is needed for the JavaScript language server (it uses node:sqlite).
 -- Checked in the background and cached: running a process inside an RPC request can stall the editor.
 local function node_major()
@@ -38,19 +55,29 @@ local function missing_tools()
   return m
 end
 
+-- Returns ok, fresh. fresh is true when this call did the first setup, which already begins the download.
 local function start_copilot()
+  ensure_rtp()
+  if vim.fn.has('nvim-0.11') == 0 then
+    M.state.setup_error = 'Copilot needs Neovim 0.11 or newer. In Termux run: pkg upgrade neovim'
+    return false, false
+  end
   local ok, copilot = pcall(require, 'copilot')
-  if not ok then return false end
-  if M._started then return true end
+  if not ok then
+    M.state.setup_error = 'Copilot is installed but could not be loaded: ' .. tostring(copilot)
+    return false, false
+  end
+  if M._started then return true, false end
   M._started = true
+  M.state.setup_error = nil
   local ok2, err = pcall(copilot.setup, {
     server = { type = 'nodejs' },
     suggestion = { enabled = true, auto_trigger = true, keymap = { accept = '<M-l>', next = '<M-]>', prev = '<M-[>', dismiss = '<C-]>' } },
     panel = { enabled = false },
     filetypes = { ['*'] = true },
   })
-  if not ok2 then M.state.setup_error = tostring(err) end
-  return ok2
+  if not ok2 then M.state.setup_error = tostring(err); M._started = false; return false, false end
+  return true, true
 end
 
 -- Copilot messages go to the panel instead of the command line. A message there can make the
@@ -72,6 +99,7 @@ end
 
 function M.setup()
   quiet_notify()
+  ensure_rtp()
   vim.api.nvim_create_autocmd('VimEnter', { once = true, callback = function()
     -- Copilot downloads its language server on first use, so wait until the user has allowed that.
     if consented() then start_copilot() end
@@ -79,22 +107,6 @@ function M.setup()
     -- Quiet logging: a multi-line message would make the embedded UI wait for Enter and freeze the editor.
     if ok3 then pcall(chat.setup, { log_level = 'fatal', debug = false }) end
   end })
-end
-
--- The user agreed to download the language server (from github.com). Starts the download.
-function M.allow_download()
-  if not installed('copilot.lua') then return { ok = false, error = 'Install Copilot first.' } end
-  local miss = missing_tools()
-  if #miss > 0 then return { ok = false, missing = miss } end
-  pcall(function()
-    vim.fn.mkdir((uv.os_homedir() or '') .. '/.nvgui', 'p')
-    local f = io.open(consent_file(), 'w'); if f then f:write('ok\n'); f:close() end
-  end)
-  start_copilot()
-  pcall(function() require('copilot.lsp.installer').reset() end)
-    pcall(function() require('copilot.client').ensure_client_started() end)
-  pcall(vim.cmd, 'Copilot enable')
-  return { ok = true }
 end
 
 local function client_ready()
@@ -115,12 +127,37 @@ local function installer_status()
   return { state = tostring(st.state or ''), error = st.error and tostring(st.error) or nil }
 end
 
+-- Stops any download that is stuck and runs the Copilot client setup again, which starts a new download.
+-- Never call this while a download is running: the running one would be thrown away.
+local function restart_client()
+  pcall(function() require('copilot.lsp.installer').reset() end)
+  local ok, err = pcall(function() require('copilot.command').enable() end)
+  if not ok then M.state.setup_error = tostring(err) end
+end
+
+-- The user agreed to download the language server (from github.com). Starts the download.
+function M.allow_download()
+  if not installed('copilot.lua') then return { ok = false, error = 'Install Copilot first.' } end
+  local miss = missing_tools()
+  if #miss > 0 then return { ok = false, missing = miss, error = 'Missing: ' .. table.concat(miss, ', ') } end
+  pcall(function()
+    vim.fn.mkdir((uv.os_homedir() or '') .. '/.nvgui', 'p')
+    local f = io.open(consent_file(), 'w'); if f then f:write('ok\n'); f:close() end
+  end)
+  local ok, fresh = start_copilot()
+  if not ok then return { ok = false, error = M.state.setup_error or 'Copilot could not start.' } end
+  -- A fresh setup has already begun the download, and a running download must be left alone.
+  if not fresh and not is_active(installer_status()) and not client_ready() then restart_client() end
+  return { ok = true }
+end
+
 -- What the Copilot view shows. Cheap: no network, no waiting.
 function M.info()
   local r = {
     installed = installed('copilot.lua'), chat_installed = installed('CopilotChat.nvim') and installed('plenary.nvim'),
     node = node_major(), server = server_type(), signin = M.state.signin, chat = M.state.chat,
     error = M.state.setup_error, user = M.state.user, enabled = nil, installer = installer_status(),
+    nvim_ok = vim.fn.has('nvim-0.11') == 1,
     missing = missing_tools(), consent = consented(), log = M.state.log,
   }
   if r.installed then
@@ -130,6 +167,7 @@ function M.info()
       r.enabled = ok2 and not dis or nil
       local ok3, c = pcall(cl.get)
       r.running = ok3 and c ~= nil
+      if not r.error and type(cl.startup_error) == 'string' and cl.startup_error ~= '' then r.error = cl.startup_error end
     end
   end
   return r
@@ -137,34 +175,50 @@ end
 
 local function start_client()
   if not consented() or #missing_tools() > 0 then return end
-  start_copilot()
-  pcall(function() require('copilot.client').ensure_client_started() end)
-  pcall(vim.cmd, 'Copilot enable')
+  local ok, fresh = start_copilot()
+  if not ok or fresh then return end
+  -- Setup finished earlier. If nothing is running and nothing is downloading, start over once.
+  local st = installer_status()
+  if not client_ready() and not is_active(st) and not M._restarting then
+    local okc, c = pcall(require, 'copilot.client')
+    if okc and c.config ~= nil then pcall(c.ensure_client_started)
+    elseif st and st.state == 'failed' then M._restarting = true; restart_client(); vim.defer_fn(function() M._restarting = false end, 5000) end
+  end
 end
 
--- Run fn(client) as soon as the language server is running, or fail after timeout ms.
+-- Run fn(client) as soon as the language server is running. A download that is making progress is
+-- waited for (up to 15 minutes, mobile data can be slow). Failure is reported as soon as it is known.
 local function with_client(timeout, fn, on_fail)
   start_client()
   local waited = 0
   local timer = uv.new_timer()
+  local function stop() timer:stop(); timer:close() end
   timer:start(300, 300, vim.schedule_wrap(function()
     local cl = client_ready()
-    if cl then timer:stop(); timer:close(); fn(cl); return end
+    if cl then stop(); fn(cl); return end
+    local st = installer_status()
+    local okc, c = pcall(require, 'copilot.client')
+    local serr = okc and type(c.startup_error) == 'string' and c.startup_error ~= '' and c.startup_error or M.state.setup_error
+    if serr then stop(); on_fail(serr); return end
+    if st and st.state == 'failed' then
+      stop(); on_fail('The Copilot helper could not be downloaded: ' .. (st.error or 'unknown error')); return
+    end
     waited = waited + 300
-    if waited >= timeout then
-      timer:stop(); timer:close()
-      local st = installer_status()
-      local why = st and st.error or nil
-      on_fail(why and ('The Copilot helper could not be downloaded: ' .. why) or
-        'The Copilot helper is not ready yet' .. ((st and st.state ~= '' and st.state ~= 'idle') and (' (' .. st.state .. ')') or '') .. '. Check the connection and try again.')
+    local limit = is_active(st) and 15 * 60 * 1000 or timeout
+    if waited >= limit then
+      stop()
+      on_fail('The Copilot helper is not ready' .. ((st and st.state ~= '' and st.state ~= 'idle') and (' (' .. st.state .. ')') or '') .. '. Check the connection and press Try download again.')
     end
   end))
 end
 
 function M.retry_download()
-  pcall(function() require('copilot.lsp.installer').reset() end)
   M.state.signin = { phase = 'idle' }
-  return M.allow_download()
+  M.state.setup_error = nil
+  local ok, fresh = start_copilot()
+  if not ok then return { ok = false, error = M.state.setup_error } end
+  if not fresh then restart_client() end
+  return { ok = true }
 end
 
 -- Starts the GitHub device flow. The view shows signin.code and signin.url, then polls info().
@@ -251,6 +305,7 @@ end
 
 function M.chat_ask(prompt, history)
   if not installed('CopilotChat.nvim') then return { phase = 'error', error = 'Install Copilot Chat first.' } end
+  ensure_rtp()
   local ok, chat = pcall(require, 'CopilotChat')
   if not ok then return { phase = 'error', error = tostring(chat) } end
   local c = M.state.chat

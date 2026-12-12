@@ -107,7 +107,6 @@ export function attachTabDrag(tab, buf, env) {
   }, { passive: false });
   tab.addEventListener('touchend', (e) => { if (armed && e.cancelable) e.preventDefault(); finish(true); });
   tab.addEventListener('touchcancel', () => finish(false));
-  tab.addEventListener('contextmenu', (e) => e.preventDefault());
   // mouse
   tab.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'mouse' || e.button !== 0) return;

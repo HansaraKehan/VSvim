@@ -38,10 +38,16 @@ async function runCurrentFile(c) {
       plan = await api('/api/run/plan', { file });
       if (!plan.cmd) { toast(plan.error || 'Still cannot run this file'); return; }
     }
-    c.wb.showView('terminal');
-    const i = c.wb.instance('terminal');
-    if (i && i.ctx.runInTerminal) i.ctx.runInTerminal(plan.cmd); else toast('The terminal is not available');
+    await runInPanel(c, plan.cmd, {});
   } catch (e) { fail(e); }
+}
+
+// Shows the Terminal panel and types a command there. Used by Run File and for everything Neovim would
+// otherwise open in an editor window (see nvim/lua/nvgui/termredirect.lua).
+export async function runInPanel(c, cmd, o) {
+  c.wb.showView('terminal');
+  const i = c.wb.instance('terminal');
+  if (i && i.ctx.runInTerminal) await i.ctx.runInTerminal(cmd, o || {}); else toast('The terminal is not available');
 }
 
 async function writeClip(text) {
@@ -154,6 +160,8 @@ export function createHandlers(c) {
     selectAll: () => keys(vim() ? 'ggVG' : '<C-o>gg<C-o>VG<C-g>'),
     find: (replace) => keys(vim() ? (replace ? ':%s/' : '/') : (replace ? '<C-o>:%s/' : '<C-o>/')),
     runFile: () => runCurrentFile(c),
+    openTerminal: () => runInPanel(c, '', {}),
+    runClaude: () => runInPanel(c, 'claude', { raw: true }),
     about() {
       const e = S.env;
       dialog({ title: 'About', text: 'Nvim GUI ' + (c.version || '') + (e ? '\nConnected to ' + e.label + (e.nvim ? '\n' + e.nvim : '') + (e.node ? '\nNode ' + e.node : '') : ''), buttons: [{ label: 'OK', value: true, primary: true }] });

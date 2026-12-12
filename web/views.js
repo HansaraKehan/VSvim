@@ -394,15 +394,22 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
   ctx.onSettings = () => sessions.forEach((s) => { const o = opts(); for (const k of Object.keys(o)) s.term.options[k] = o[k]; fit(); });
   ctx.newSession = addSession;
   // Type a command into the current terminal (opens one if needed) and press Enter.
-  ctx.runInTerminal = async (text) => {
+  // o.raw: run it as typed (no clear, no exit-code line), o.cwd: go to that folder first. An empty command only opens a terminal.
+  ctx.runInTerminal = async (text, o) => {
+    o = o || {};
+    await new Promise((r) => setTimeout(r, 60)); // let the panel draw first, it opens the first session itself
     if (!sessions.length) addSession();
     const s = sessions[current];
     if (!s) return;
     for (let n = 0; n < 50 && s.ws.readyState !== 1; n++) await new Promise((r) => setTimeout(r, 100));
     if (s.ws.readyState !== 1) return;
-    await new Promise((r) => setTimeout(r, 300));
-    s.ws.send(JSON.stringify({ t: 'i', d: 'clear; ' + text + '; rc=$?; echo; echo "[finished, exit code $rc]"\r' }));
     s.term.focus();
+    if (!text) return;
+    await new Promise((r) => setTimeout(r, 300));
+    const q = (x) => "'" + String(x).replace(/'/g, "'\\''") + "'";
+    const go = o.cwd ? 'cd ' + q(o.cwd) + ' && ' : '';
+    const line = o.raw ? go + text : 'clear; ' + text + '; rc=$?; echo; echo "[finished, exit code $rc]"';
+    s.ws.send(JSON.stringify({ t: 'i', d: line + '\r' }));
   };
   ctx.sessions = () => sessions.length;
   ctx.focus = () => { if (sessions[current]) sessions[current].term.focus(); };
@@ -453,6 +460,10 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
     const s = i.signin || { phase: 'idle' };
     const inst = i.installer || {};
     const signedIn = s.phase === 'done' || i.user;
+    if (!signedIn && i.nvim_ok === false) {
+      acct.append(empty('<span class="bad">Copilot needs Neovim 0.11 or newer. In Termux run: pkg upgrade neovim, then restart the editor backend.</span>'));
+      return;
+    }
     if (!signedIn && tools['ai-deps'] && !tools['ai-deps'].installed) {
       const names = 'Node.js 22 or newer, curl and unzip';
       acct.append(empty('Copilot needs <b>' + esc(names) + '</b>. The app can install it for you (Termux downloads it, a few minutes).'));
@@ -469,25 +480,17 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       return;
     }
     if (!signedIn && !i.running && inst.state === 'failed') {
-      acct.append(empty('<span class="bad">The download failed: ' + esc(inst.error || 'unknown error') + '</span>'));
+      acct.append(empty('<span class="bad">The download failed: ' + esc(inst.error || i.error || 'unknown error') + '</span>'));
       const r = el('div', 'cp-row');
       const b = el('button', 'tbtn', 'Try download again');
       b.onclick = async () => { await AI('retry_download'); sigAcct = ''; ctx.draw(); };
       r.append(b);
-      if (/resolve|network|connect|curl/i.test(inst.error || '')) {
-        const f = el('button', 'tbtn', 'Fix connection');
-        f.onclick = async () => {
-          f.disabled = true; f.textContent = 'Checking…';
-          try { const x = await api('/api/net/fix', {}); toast(x.output || (x.ok ? 'Connection is fine' : 'Could not fix it')); if (x.ok) await AI('retry_download'); } catch (e) { fail(e); }
-          sigAcct = ''; ctx.draw();
-        };
-        r.append(f);
-      }
       acct.append(r);
       return;
     }
     if (!signedIn && !i.running && inst.state && inst.state !== 'ready' && inst.state !== 'idle') {
-      acct.append(empty(ic('loading', 'modifier-spin') + ' Downloading the Copilot helper (' + esc(inst.state) + ')… This can take a minute on mobile data.'));
+      if (i.error) acct.append(empty('<span class="bad">' + esc(i.error) + '</span>'));
+      acct.append(empty(ic('loading', 'modifier-spin') + ' Preparing the Copilot helper (' + esc(inst.state) + ')… This can take a few minutes on mobile data. Do not press Start over unless it has been stuck for more than five minutes.'));
       const r = el('div', 'cp-row');
       const b = el('button', 'tbtn', 'Start over');
       b.onclick = async () => { await AI('retry_download'); sigAcct = ''; ctx.draw(); };

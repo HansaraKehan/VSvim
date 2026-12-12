@@ -1,12 +1,12 @@
 // The interface around the editor: settings, shortcuts, menus, command palette, tabs, status bar and the workbench.
-import { on, isOpen, call, cmd, lua, api, keys } from './rpc.js';
+import { on, isOpen, call, cmd, lua, api } from './rpc.js';
 import { configureGrid, setKeyInterceptor, focusEditor, hooks, gridMetrics } from './app.js';
 import { createSettings, parseJsonc, DEFS } from './settings.js';
 import { createKeymap, chordFromEvent, normalizeKey, label as keyLabel } from './keys.js';
 import { COMMANDS } from './commands-data.js';
 import { MENUS } from './menus.js';
 import { ACTIONS } from './actions.js';
-import { createHandlers } from './handlers.js';
+import { createHandlers, runInPanel } from './handlers.js';
 import { createWorkbench } from './workbench.js';
 import { VIEWS, refreshGit } from './views.js';
 import { THEMES, applyTheme, syntaxColors, previewColors, SYNTAX_LABELS } from './themes.js';
@@ -14,11 +14,11 @@ import { nvimOptions, gridOptions, menuBarMode, sideDocks, nvimTheme } from './a
 import { tabsFrom, baseName, fuzzy, prettyKey, languageName, crumbs } from './logic.js';
 import { $, esc, ic, btn, el, toast, fail, dialog, popupMenu, closePopup } from './util.js';
 import { S, bus } from './state.js';
-import { runSpec, GOTO_LUA } from './exec.js';
+import { runSpec, execHooks, GOTO_LUA } from './exec.js';
 import { createOverview } from './overview.js';
 import { attachTabDrag, tabDragJustEnded } from './tabdrag.js';
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.5';
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } },
@@ -76,6 +76,7 @@ handlers = createHandlers({
   openKeybindings: () => openKeybindings(),
   restartEditor: async () => { try { await api('/api/restart', {}); toast('Restarting the editor...'); } catch (e) { fail(e); } },
 });
+execHooks.js = handlers;
 for (const c of COMMANDS) {
   const run = c.js ? () => { const h = handlers[c.js]; if (!h) return toast('Not available yet'); return h(c.arg); } : () => runSpec(c);
   registry.set(c.id, { id: c.id, cat: c.cat, title: c.title, run });
@@ -217,16 +218,6 @@ end
 return { p[1], p[2] + 1, d[1], d[2], vim.bo.filetype, vim.bo.modified and 1 or 0, dbg, n, vim.api.nvim_buf_get_name(0), vim.fn.line('w0'), vim.fn.line('w$'), vim.fn.line('$'), marks }
 `;
 let polling = false;
-// A "Press ENTER" or "-- More --" prompt blocks every command, and nobody can answer it on a phone. Answer it here.
-// nvim_get_mode is one of the few calls that still works while a prompt is open.
-setInterval(async () => {
-  if (!isOpen()) return;
-  try {
-    const m = await Promise.race([call('nvim_get_mode', []), new Promise((_, j) => setTimeout(() => j(new Error('slow')), 800))]);
-    if (m && m.blocking) keys(m.mode === 'rm' ? 'q' : '<CR>');
-  } catch (e) { /* not reachable right now */ }
-}, 1000);
-
 // ---- one tab bar per split (VS Code style) ----
 let wtSig = '';
 function renderWinTabs(wins) {
@@ -274,7 +265,7 @@ async function pollStatus() {
     const wins = await lua("return require('nvgui.wintabs').info()").catch(() => []);
     renderWinTabs(Array.isArray(wins) ? wins : []);
     if (before !== S.st.mod + '|' + S.st.name && !document.body.classList.contains('wsplit')) renderTabs();
-  } catch (e) { /* editor busy or a prompt is open (the watchdog below answers prompts) */ }
+  } catch (e) { /* editor busy or a prompt is open */ }
   polling = false;
 }
 
@@ -638,6 +629,12 @@ on('open', () => {
   closes = 0;
   pollStatus();
   refreshGit();
+});
+// Neovim asks for a terminal (Run File, :terminal, Claude Code): it always goes to the Terminal panel.
+on('notify', (m) => {
+  if (m.method !== 'nvgui_run') return;
+  const p = (Array.isArray(m.params) ? m.params[0] : m.params) || {};
+  runInPanel({ wb }, p.cmd || '', { raw: true, cwd: p.cwd || '' }).catch(fail);
 });
 let closes = 0, lastEnsure = 0;
 on('close', () => {

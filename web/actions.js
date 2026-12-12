@@ -13,7 +13,7 @@ export const ACTIONS = [
   { id: 'close-tab', title: 'Close tab', description: 'Close the current file', icon: 'close', ex: 'bdelete' },
   { id: 'next-tab', title: 'Next tab', description: 'Switch to the next open file', icon: 'arrow-right', ex: 'bnext' },
   { id: 'prev-tab', title: 'Previous tab', description: 'Switch to the previous open file', icon: 'arrow-left', ex: 'bprevious' },
-  { id: 'terminal', title: 'Open terminal', description: 'Open a shell in a panel at the bottom', icon: 'terminal', ex: 'botright 12new | terminal' },
+  { id: 'terminal', title: 'Open terminal', description: 'Open a shell in a panel at the bottom', icon: 'terminal', js: 'openTerminal' },
   { id: 'close-terminal', title: 'Close terminal', description: 'Close the terminal or output panel', icon: 'close', ex: 'bdelete!' },
   { id: 'definition', title: 'Go to definition', description: 'Jump to where the symbol under the cursor is defined', icon: 'symbol-method', lua: 'vim.lsp.buf.definition()' },
   { id: 'references', title: 'Find references', description: 'List everywhere the symbol under the cursor is used', icon: 'references', lua: 'vim.lsp.buf.references()' },
@@ -39,5 +39,5 @@ export const ACTIONS = [
   { id: 'dbg-restart', title: 'Restart debugging', description: 'Stop and start the debug session again', icon: 'debug-restart', lua: dap('restart()') },
   { id: 'dbg-stop', title: 'Stop debugging', description: 'End the debug session', icon: 'debug-stop', lua: dap('terminate()') },
   { id: 'diff-close', title: 'Close diff view', description: 'Leave the side-by-side comparison with the last commit', icon: 'close', lua: "require('nvgui.git').close_diff()" },
-  { id: 'claude', title: 'Open Claude Code', description: 'Start Claude Code in a panel at the bottom', icon: 'sparkle', ex: 'botright 18new | terminal claude' },
+  { id: 'claude', title: 'Open Claude Code', description: 'Start Claude Code in a panel at the bottom', icon: 'sparkle', js: 'runClaude' },
 ];
