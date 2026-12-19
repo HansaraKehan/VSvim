@@ -1,6 +1,12 @@
+## What's new in 0.5.6
+
+- **Copilot download is now small and fast.** Copilot's own installer fetched a 470 MB file and gave up after 10 minutes, so on mobile data it could never finish (and each retry left more gigabytes of leftovers). The app now installs the Copilot server from npm instead: about 30 MB to download and 93 MB on disk, usually done in under a minute. If npm fails, the panel shows npm's real error, and Try download again starts a clean attempt.
+- **Space comes back automatically.** Once the new server is in place, the old Copilot download cache (`~/.local/share/nvim/copilot.lua`) is deleted.
+- **Copilot needs npm.** The Copilot panel's needed-tools check now includes npm (it comes with Node.js in Termux).
+
 ## What's new in 0.5.5
 
-- **Copilot helper now starts.** The helper download was being cancelled by the app itself right after it began, so the panel stayed on "downloading" and Copilot never started. A running download is now left alone, and Try download again really starts a new one. The app waits for a slow download (up to 15 minutes) and shows the real error the moment it fails, instead of giving up after two minutes.
+- **Copilot helper no longer cancelled.** The helper download was being cancelled by the app itself right after it began, so the panel stayed on "downloading". A running download is now left alone, and Try download again really starts a new one. The app waits for a slow download (up to 15 minutes) and shows the real error the moment it fails.
 - **Copilot works right after installing it.** Installing Copilot from the Copilot panel no longer needs an editor restart.
 - **Clear message for old Neovim.** Copilot needs Neovim 0.11 or newer. If yours is older, the panel says so and how to update it.
 - **All output goes to the Terminal panel.** Run File, F5-style runs, Open terminal, Open Claude Code and any `:terminal` command no longer open a terminal inside the editor. They run in the Terminal panel at the bottom, in the right folder. (Debug sessions keep their own terminal because the debugger needs it.)

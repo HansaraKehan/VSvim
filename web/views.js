@@ -471,7 +471,7 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       return;
     }
     if (!signedIn && !i.consent) {
-      acct.append(empty('Copilot must download its helper program (about 10 MB) from <b>github.com</b> before it can run. Allow the download?'));
+      acct.append(empty('Copilot must download its helper program (about 30 MB, from <b>npmjs.org</b>) before it can run. Allow the download?'));
       const r = el('div', 'cp-row');
       const b = el('button', 'tbtn', 'Allow and download');
       b.onclick = async () => { try { const x = await AI('allow_download'); if (x && x.error) toast(x.error); } catch (e) { fail(e); } sigAcct = ''; ctx.draw(); };
