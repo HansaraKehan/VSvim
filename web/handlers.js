@@ -1,7 +1,7 @@
 // Handlers for commands that are not just a Neovim command (see js: in commands-data.js).
 import * as M from './layoutmodel.js';
 import { call, cmd, lua, keys, api } from './rpc.js';
-import { dialog, toast, fail } from './util.js';
+import { dialog, toast, fail, writeClip } from './util.js';
 import { S } from './state.js';
 import { ACTIONS } from './actions.js';
 import { runSpec } from './exec.js';
@@ -50,21 +50,6 @@ export async function runInPanel(c, cmd, o) {
   if (i && i.ctx.runInTerminal) await i.ctx.runInTerminal(cmd, o || {}); else toast('The terminal is not available');
 }
 
-async function writeClip(text) {
-  // The Android app copies through the system clipboard directly. Browsers block that API in a web view.
-  try { if (window.Native && window.Native.copy) { window.Native.copy(text); return true; } } catch (e) { /* fall back below */ }
-  try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* fall back below */ }
-  try {
-    const t = document.createElement('textarea');
-    t.value = text;
-    t.style.cssText = 'position:fixed;opacity:0';
-    document.body.appendChild(t);
-    t.select();
-    const ok = document.execCommand('copy');
-    t.remove();
-    return ok;
-  } catch (e) { return false; }
-}
 async function readClip() {
   try { if (window.Native && window.Native.getClipboard) return String(window.Native.getClipboard() || ''); } catch (e) { /* fall back below */ }
   try { return await navigator.clipboard.readText(); } catch (e) { return null; }

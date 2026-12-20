@@ -83,3 +83,19 @@ export function popupMenu(items, x, y, isSub) {
 export function closePopup() {
   document.querySelectorAll('.popup').forEach((n) => n.remove());
 }
+
+export async function writeClip(text) {
+  // The Android app copies through the system clipboard directly. Browsers block that API in a web view.
+  try { if (window.Native && window.Native.copy) { window.Native.copy(text); return true; } } catch (e) { /* fall back below */ }
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* fall back below */ }
+  try {
+    const t = document.createElement('textarea');
+    t.value = text;
+    t.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(t);
+    t.select();
+    const ok = document.execCommand('copy');
+    t.remove();
+    return ok;
+  } catch (e) { return false; }
+}

@@ -1,3 +1,9 @@
+## What's new in 0.5.8
+
+- **You can copy text from the terminal.** The Terminal panel has three new buttons. **Select** turns on finger selection: drag over the text to highlight it. **Copy** copies the highlighted text. **Copy all** copies everything in the terminal in one tap, which is the easy way to share a long error. Turn Select off to scroll again.
+- **Copilot errors show the real cause.** When the Copilot server does not start, the sign-in message now includes the last lines of the server log (where the server's own error is written) instead of only "Offline". The sign-in screen also has a **Copy error** button.
+- **Faster failure.** If the Copilot server never starts, the app now reports it after 45 seconds instead of waiting two minutes.
+
 ## What's new in 0.5.7
 
 - **Sign-in you can see.** Pressing Sign in with GitHub now shows "Contacting GitHub…" with a running timer and a Cancel button, so it never looks like nothing happened. The screen explains that GitHub signs Copilot in with a code (GitHub does not accept a username and password for Copilot), then shows the code with Copy code and Open GitHub buttons.

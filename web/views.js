@@ -1,6 +1,6 @@
 // The views that can be shown in a side bar or panel. Each one fills ctx.el and sets ctx.draw (and ctx.poll in ms).
 import { call, cmd, lua, api, token } from './rpc.js';
-import { $, esc, ic, btn, el, toast, fail, dialog } from './util.js';
+import { $, esc, ic, btn, el, toast, fail, dialog, writeClip } from './util.js';
 import { S, bus } from './state.js';
 import { baseName, groupGit, filterActions, SEVERITY } from './logic.js';
 import { ACTIONS } from './actions.js';
@@ -325,9 +325,59 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
   let current = -1, counter = 0;
   const strip = el('span', 'tstrip');
   ctx.tools.append(strip, btn('add', 'New Terminal', () => addSession()), btn('trash', 'Kill Terminal', () => kill(current)));
+  // Copying: the terminal cannot be selected with a long press, so there are three buttons.
+  // Select = drag a finger over the text, Copy = copy the selection, Copy all = everything in the terminal.
+  let selecting = false;
+  const chip = (label, title, fn) => { const b = el('button', 'tchip', label); b.title = title; b.onclick = fn; return b; };
+  const selBtn = chip('Select', 'Turn on text selection: drag a finger over the text', () => {
+    selecting = !selecting;
+    selBtn.classList.toggle('on', selecting);
+    toast(selecting ? 'Drag over the text to select it, then press Copy' : 'Selection off, the terminal scrolls again');
+  });
+  const copyBtn = chip('Copy', 'Copy the selected text', async () => {
+    const s = sessions[current];
+    const t = s ? s.term.getSelection() : '';
+    if (!t) { toast('Nothing selected. Press Select, drag over the text, then press Copy.'); return; }
+    toast((await writeClip(t)) ? 'Copied' : 'Could not copy');
+  });
+  const allBtn = chip('Copy all', 'Copy everything in this terminal', async () => {
+    const s = sessions[current];
+    if (!s) return;
+    const buf = s.term.buffer.active;
+    const lines = [];
+    for (let i = 0; i < buf.length; i++) { const l = buf.getLine(i); lines.push(l ? l.translateToString(true) : ''); }
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    toast((await writeClip(lines.join('\n'))) ? 'Copied ' + lines.length + ' lines' : 'Could not copy');
+  });
+  ctx.tools.append(selBtn, copyBtn, allBtn);
+  // Finger selection: while Select is on, a drag selects the cells between where it started and where it is now.
+  function attachSelect(s) {
+    let from = null;
+    const cell = (t) => {
+      const scr = s.box.querySelector('.xterm-screen');
+      if (!scr) return null;
+      const r = scr.getBoundingClientRect();
+      const col = Math.min(s.term.cols - 1, Math.max(0, Math.floor((t.clientX - r.left) / (r.width / s.term.cols))));
+      const row = Math.min(s.term.rows - 1, Math.max(0, Math.floor((t.clientY - r.top) / (r.height / s.term.rows))));
+      return { col, row: row + s.term.buffer.active.viewportY };
+    };
+    const upd = (e) => {
+      if (!selecting || !from) return;
+      const to = cell(e.touches[0]);
+      if (!to) return;
+      const cols = s.term.cols;
+      const p0 = from.row * cols + from.col, p1 = to.row * cols + to.col;
+      const lo = Math.min(p0, p1), hi = Math.max(p0, p1);
+      s.term.select(lo % cols, Math.floor(lo / cols), hi - lo + 1);
+      e.preventDefault();
+    };
+    s.box.addEventListener('touchstart', (e) => { if (!selecting) return; from = cell(e.touches[0]); s.term.clearSelection(); e.preventDefault(); }, { capture: true, passive: false });
+    s.box.addEventListener('touchmove', upd, { capture: true, passive: false });
+    s.box.addEventListener('touchend', () => { from = null; }, { capture: true });
+  }
   const termTheme = () => {
     const cs = getComputedStyle(document.documentElement);
-    return { background: cs.getPropertyValue('--editor').trim() || '#1F1F1F', foreground: cs.getPropertyValue('--fg').trim() || '#CCCCCC', cursor: cs.getPropertyValue('--fg').trim() || '#CCCCCC' };
+    return { background: cs.getPropertyValue('--editor').trim() || '#1F1F1F', foreground: cs.getPropertyValue('--fg').trim() || '#CCCCCC', cursor: cs.getPropertyValue('--fg').trim() || '#CCCCCC', selectionBackground: 'rgba(90,140,255,0.45)' };
   };
   function opts() {
     return {
@@ -371,6 +421,7 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
     term.loadAddon(fitAddon);
     term.open(box);
     const s = { n: ++counter, box, term, fit: fitAddon, ws: null };
+    attachSelect(s);
     sessions.push(s);
     show(sessions.length - 1);
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -524,8 +575,13 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       acct.append(r);
       acct.append(empty(esc(s.url)));
     } else {
-      if (s.phase === 'error') acct.append(empty('<span class="bad">' + esc(s.error || 'Sign-in failed') + '</span>'));
+      if (s.phase === 'error') acct.append(empty('<span class="bad" style="white-space:pre-wrap;word-break:break-word">' + esc(s.error || 'Sign-in failed') + '</span>'));
       const r = el('div', 'cp-row');
+      if (s.phase === 'error') {
+        const cp = el('button', 'tbtn', 'Copy error');
+        cp.onclick = async () => toast((await writeClip(s.error || 'Sign-in failed')) ? 'Copied' : 'Could not copy');
+        r.append(cp);
+      }
       if (s.phase === 'starting') {
         const secs = Math.max(0, Math.round(Date.now() / 1000 - (s.at || Date.now() / 1000)));
         acct.append(empty(ic('loading', 'modifier-spin') + ' Contacting GitHub… ' + secs + ' s' + (secs > 15 ? '. This is taking long. The terminal sign-in below shows the same code and any error.' : '')));

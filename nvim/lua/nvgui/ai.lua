@@ -54,6 +54,20 @@ local function ls_dir() return (uv.os_homedir() or '') .. '/.nvgui/copilot-ls' e
 local function ls_entry() return ls_dir() .. '/node_modules/@github/copilot-language-server/dist/language-server.js' end
 local function ls_ready() return uv.fs_stat(ls_entry()) ~= nil end
 
+-- The last lines of Neovim's language server log, where the Copilot server's own error message ends up.
+local function lsp_log_tail(n)
+  local ok, name = pcall(function() return vim.lsp.log.get_filename() end)
+  if not ok or not name then return '' end
+  local f = io.open(name, 'r')
+  if not f then return '' end
+  local lines = {}
+  for l in f:lines() do lines[#lines + 1] = l; if #lines > 400 then table.remove(lines, 1) end end
+  f:close()
+  local out = {}
+  for i = math.max(1, #lines - n + 1), #lines do out[#out + 1] = lines[i]:sub(1, 300) end
+  return table.concat(out, '\n')
+end
+
 -- Copilot's own download cache (up to gigabytes) is not needed once the npm server is in place.
 local function cleanup_old_cache()
   if M._cleaned then return end
@@ -247,10 +261,12 @@ local function with_client(timeout, fn, on_fail)
       stop(); on_fail('The Copilot helper could not be downloaded: ' .. (st.error or 'unknown error')); return
     end
     waited = waited + 300
-    local limit = is_active(st) and 15 * 60 * 1000 or timeout
+    local limit = is_active(st) and 15 * 60 * 1000 or math.min(timeout, 45000)
     if waited >= limit then
       stop()
-      on_fail('The Copilot helper is not ready' .. ((st and st.state ~= '' and st.state ~= 'idle') and (' (' .. st.state .. ')') or '') .. '. Check the connection and press Try download again.')
+      local tail = lsp_log_tail(8)
+      on_fail('The Copilot server did not start' .. ((st and st.state ~= '' and st.state ~= 'idle') and (' (' .. st.state .. ')') or '') .. '.'
+        .. (tail ~= '' and ('\nLast lines of the server log:\n' .. tail) or ''))
     end
   end))
 end
