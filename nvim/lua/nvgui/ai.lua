@@ -5,7 +5,7 @@ local uv = vim.uv or vim.loop
 
 M.state = { signin = { phase = 'idle' }, chat = { phase = 'idle', messages = {} }, setup_error = nil }
 
-local function installed(name) return uv.fs_stat((uv.os_homedir() or '') .. '/.nvgui/plugins/' .. name) ~= nil end
+local function installed(name) return uv.fs_stat((uv.os_homedir() or '') .. '/.nvgui/plugins/' .. name .. '/lua') ~= nil end
 
 -- Plugins installed from the GUI after Neovim started are not on the runtimepath yet. Add them now,
 -- otherwise require('copilot') fails and nothing ever starts until the editor is restarted.
@@ -87,7 +87,6 @@ local function missing_tools()
   local m = {}
   if node_major() < 22 then m[#m + 1] = 'node' end
   if vim.fn.executable('npm') ~= 1 then m[#m + 1] = 'npm' end
-  for _, b in ipairs({ 'curl', 'unzip' }) do if vim.fn.executable(b) ~= 1 then m[#m + 1] = b end end
   return m
 end
 
@@ -275,7 +274,7 @@ function M.signin()
   if not installed('copilot.lua') then return { phase = 'error', error = 'Install Copilot first.' } end
   local s = M.state.signin
   if s.phase == 'starting' or s.phase == 'waiting' then return s end
-  M.state.signin = { phase = 'starting' }
+  M.state.signin = { phase = 'starting', at = os.time() }
   with_client(120000, function(client)
     local api = require('copilot.api')
     coroutine.wrap(function()
@@ -305,6 +304,60 @@ function M.signin()
 end
 
 function M.signin_cancel() M.state.signin = { phase = 'idle' } end
+
+-- The same sign-in, but for a terminal: prints the code and waits. GitHub does not accept a username and
+-- password for Copilot (only this code method), so the terminal shows the code instead of asking for a password.
+-- Run it with the command from cli_command(). The login is saved for the GUI too, they share the same home folder.
+function M.cli_signin()
+  local function say(t) io.stdout:write(t .. '\n'); io.stdout:flush() end
+  local function quit(code) vim.cmd(code == 0 and 'qa!' or 'cquit ' .. code) end
+  ensure_rtp()
+  if not installed('copilot.lua') then say('Copilot is not installed. Install it from the Copilot panel first.'); return quit(1) end
+  local miss = missing_tools()
+  if #miss > 0 then say('Missing: ' .. table.concat(miss, ', ') .. '. In Termux run: pkg install nodejs'); return quit(1) end
+  pcall(function()
+    vim.fn.mkdir((uv.os_homedir() or '') .. '/.nvgui', 'p')
+    local f = io.open(consent_file(), 'w'); if f then f:write('ok\n'); f:close() end
+  end)
+  if not ls_ready() then
+    say('Downloading the Copilot server (about 30 MB)...')
+    install_server()
+    vim.wait(30 * 60 * 1000, function() return M.state.pkg.state ~= 'downloading' end, 300)
+    if not ls_ready() then say((M.state.pkg and M.state.pkg.error) or 'The download failed.'); return quit(1) end
+  end
+  say('Starting the Copilot server...')
+  local ok = start_copilot()
+  if not ok then say(M.state.setup_error or 'Copilot could not start.'); return quit(1) end
+  M.signin()
+  local shown = false
+  vim.wait(12 * 60 * 1000, function()
+    local s = M.state.signin
+    if s.phase == 'waiting' and not shown then
+      shown = true
+      say('')
+      say('1. On any device open: ' .. s.url)
+      say('2. Enter this code:    ' .. s.code)
+      say('3. Approve. This window continues by itself.')
+      say('')
+    end
+    return s.phase == 'done' or s.phase == 'error'
+  end, 300)
+  local s = M.state.signin
+  if s.phase == 'done' then
+    say('Signed in' .. (s.user and (' as ' .. s.user) or '') .. '. Return to the app, it shows you as signed in.')
+    return quit(0)
+  end
+  say('Sign-in failed: ' .. (s.error or 'it took too long') .. ' Run the command again to retry.')
+  quit(1)
+end
+
+-- The shell command that runs cli_signin (with the same Neovim and the same nvgui files as the GUI uses).
+function M.cli_command()
+  local src = debug.getinfo(1, 'S').source:sub(2)
+  local dir = vim.fn.fnamemodify(src, ':h:h:h')
+  return vim.fn.shellescape(vim.v.progpath) .. ' --headless --cmd ' .. vim.fn.shellescape('set rtp^=' .. vim.fn.fnameescape(dir))
+    .. ' -c ' .. vim.fn.shellescape("lua require('nvgui.ai').cli_signin()")
+end
 
 function M.signout()
   M.state.user = nil

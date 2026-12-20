@@ -4,7 +4,7 @@ import { $, esc, ic, btn, el, toast, fail, dialog } from './util.js';
 import { S, bus } from './state.js';
 import { baseName, groupGit, filterActions, SEVERITY } from './logic.js';
 import { ACTIONS } from './actions.js';
-import { runSpec, GOTO_LUA } from './exec.js';
+import { runSpec, execHooks, GOTO_LUA } from './exec.js';
 
 export const VIEWS = {};
 export function registerView(def) { VIEWS[def.id] = def; }
@@ -465,7 +465,7 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       return;
     }
     if (!signedIn && tools['ai-deps'] && !tools['ai-deps'].installed) {
-      const names = 'Node.js 22 or newer, curl and unzip';
+      const names = 'Node.js 22 or newer with npm';
       acct.append(empty('Copilot needs <b>' + esc(names) + '</b>. The app can install it for you (Termux downloads it, a few minutes).'));
       acct.append(installBtn('ai-deps', 'needed tools'));
       return;
@@ -525,14 +525,28 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       acct.append(empty(esc(s.url)));
     } else {
       if (s.phase === 'error') acct.append(empty('<span class="bad">' + esc(s.error || 'Sign-in failed') + '</span>'));
-      acct.append(empty(s.phase === 'starting' ? 'Starting sign-in…' : 'Not signed in.'));
-      if (s.phase !== 'starting') {
-        const r = el('div', 'cp-row');
+      const r = el('div', 'cp-row');
+      if (s.phase === 'starting') {
+        const secs = Math.max(0, Math.round(Date.now() / 1000 - (s.at || Date.now() / 1000)));
+        acct.append(empty(ic('loading', 'modifier-spin') + ' Contacting GitHub… ' + secs + ' s' + (secs > 15 ? '. This is taking long. The terminal sign-in below shows the same code and any error.' : '')));
+        const x = el('button', 'tbtn', 'Cancel');
+        x.onclick = async () => { await AI('signin_cancel'); sigAcct = ''; ctx.draw(); };
+        r.append(x);
+      } else {
+        acct.append(empty('Not signed in. GitHub signs Copilot in with a code, there is no username and password step. Press the button, copy the code, and approve it on github.com.'));
         const b = el('button', 'tbtn', 'Sign in with GitHub');
-        b.onclick = async () => { await AI('signin'); sigAcct = ''; ctx.draw(); };
+        b.onclick = async () => { toast('Contacting GitHub…'); try { await AI('signin'); } catch (e) { fail(e); } sigAcct = ''; ctx.draw(); };
         r.append(b);
-        acct.append(r);
       }
+      const t = el('button', 'tbtn', 'Sign in using the terminal');
+      t.onclick = async () => {
+        try {
+          const cmd = await AI('cli_command');
+          if (execHooks.js.runInPanel) await execHooks.js.runInPanel(cmd); else toast('The terminal is not available');
+        } catch (e) { fail(e); }
+      };
+      r.append(t);
+      acct.append(r);
     }
   };
 

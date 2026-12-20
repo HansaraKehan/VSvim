@@ -1,3 +1,10 @@
+## What's new in 0.5.7
+
+- **Sign-in you can see.** Pressing Sign in with GitHub now shows "Contacting GitHub…" with a running timer and a Cancel button, so it never looks like nothing happened. The screen explains that GitHub signs Copilot in with a code (GitHub does not accept a username and password for Copilot), then shows the code with Copy code and Open GitHub buttons.
+- **Sign in using the terminal.** A new button runs the sign-in in the Terminal panel. It prints the GitHub address and the code, waits while you approve, and shows any error in plain text. The login is shared with the app. You can also run it yourself: `nvim --headless --cmd "set rtp^=$HOME/nvgui/nvim" -c "lua require('nvgui.ai').cli_signin()"`.
+- **Installs check first.** Installing Copilot, Copilot Chat or the helper tools now checks whether they are already installed and does nothing if they are. A half-finished earlier install (an empty plugin folder) is cleaned up and redone instead of failing.
+- **Fewer tools needed.** Copilot now needs only Node.js 22 or newer with npm. curl and unzip are no longer required.
+
 ## What's new in 0.5.6
 
 - **Copilot download is now small and fast.** Copilot's own installer fetched a 470 MB file and gave up after 10 minutes, so on mobile data it could never finish (and each retry left more gigabytes of leftovers). The app now installs the Copilot server from npm instead: about 30 MB to download and 93 MB on disk, usually done in under a minute. If npm fails, the panel shows npm's real error, and Try download again starts a clean attempt.

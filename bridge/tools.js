@@ -23,7 +23,7 @@ function hasBin(name) {
   }
   return false;
 }
-const hasDir = (name) => fs.existsSync(path.join(PLUG, name));
+const hasDir = (name) => { try { return fs.readdirSync(path.join(PLUG, name)).length > 0; } catch (e) { return false; } };
 const run = (cmd, args) => new Promise((res) => execFile(cmd, args, { env: Object.assign({}, process.env, { PATH: fullPath() }) }, (err, out) => res(err ? null : String(out))));
 const pyHas = async (mod) => (await run('python3', ['-c', 'import ' + mod])) !== null;
 const pipOk = () => { try { execFileSync('python3', ['-m', 'pip', '--version'], { stdio: 'ignore' }); return true; } catch (e) { return false; } };
@@ -73,7 +73,13 @@ const npmi = (...pk) => () => [
   ...(hasBin('npm') ? [] : sys({ termux: ['nodejs'], apt: [['nodejs', 'npm'], 'npm'] })),
   ['npm', 'install', '-g', '--prefix', NPM, ...pk],
 ];
-const clone = (repo, name) => ['git', 'clone', '--depth', '1', 'https://github.com/' + repo, path.join(PLUG, name)];
+// Returns null when the plugin is already there, so nothing is downloaded twice.
+const clone = (repo, name) => {
+  const dir = path.join(PLUG, name);
+  if (hasDir(name)) return null;
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+  return ['git', 'clone', '--depth', '1', 'https://github.com/' + repo, dir];
+};
 const VERS = (base, from, to) => { const l = [base]; for (let v = to; v >= from; v--) l.push(base + '-' + v); return l; };
 
 let nmCache = { at: 0, v: 0 };
@@ -83,7 +89,7 @@ const nodeMajor = () => {
     nmCache.v = Number(require('child_process').execFileSync('node', ['-p', 'process.versions.node.split(".")[0]'], { env: Object.assign({}, process.env, { PATH: fullPath() }), timeout: 5000 }).toString().trim()) || 0; } catch (e) { nmCache.v = 0; }
   return nmCache.v;
 };
-const depsOk = () => hasBin('node') && hasBin('curl') && hasBin('unzip') && nodeMajor() >= 22;
+const depsOk = () => hasBin('node') && hasBin('npm') && nodeMajor() >= 22;
 const TOOLS = [
   { id: 'git', group: 'Basics', title: 'Git', description: 'Needed for Source Control and downloading plugins',
     check: () => hasBin('git'), steps: () => sys({ termux: ['git'], apt: ['git'] }) },
@@ -143,20 +149,17 @@ const TOOLS = [
     check: () => hasBin('php'), steps: () => sys({ termux: ['php'], apt: ['php-cli', 'php'] }) },
   { id: 'run-perl', group: 'Run code', title: 'Perl', description: 'Needed to run Perl files',
     check: () => hasBin('perl'), steps: () => sys({ termux: ['perl'], apt: ['perl'] }) },
-  { id: 'ai-deps', group: 'AI', title: 'Copilot helper tools', description: 'Node.js 22 or newer, curl and unzip, which Copilot needs to run',
+  { id: 'ai-deps', group: 'AI', title: 'Copilot helper tools', description: 'Node.js 22 or newer with npm, which Copilot needs to run',
     check: () => depsOk(),
     steps: () => {
       const need = [];
-      if (!hasBin('node') || nodeMajor() < 22) need.push('nodejs');
-      if (!hasBin('curl')) need.push('curl');
-      if (!hasBin('unzip')) need.push('unzip');
+      if (!hasBin('node') || !hasBin('npm') || nodeMajor() < 22) need.push('nodejs');
       return need.length ? sys({ termux: [need], apt: [need] }) : [];
     },
     hint: 'If Node.js is still older than version 22 after this, install a newer Node.js yourself (for example from nodesource) and try again.' },
   { id: 'ai-copilot', group: 'AI', title: 'Copilot suggestions', description: 'Inline code suggestions as you type (needs a Copilot plan)',
     check: () => hasDir('copilot.lua'),
-    steps: () => [...(hasBin('unzip') ? [] : sys({ termux: ['unzip'], apt: ['unzip'] })), ...(hasBin('curl') ? [] : sys({ termux: ['curl'], apt: ['curl'] })),
-      ...(hasBin('node') ? [] : sys({ termux: ['nodejs'], apt: [['nodejs', 'npm'], 'npm'] })), clone('zbirenbaum/copilot.lua', 'copilot.lua')] },
+    steps: () => [...(hasBin('node') && hasBin('npm') ? [] : sys({ termux: ['nodejs'], apt: [['nodejs', 'npm'], 'npm'] })), clone('zbirenbaum/copilot.lua', 'copilot.lua')] },
   { id: 'ai-chat', group: 'AI', title: 'Copilot Chat', description: 'Ask Copilot questions about your code',
     check: () => hasDir('CopilotChat.nvim') && hasDir('plenary.nvim'),
     steps: () => [clone('nvim-lua/plenary.nvim', 'plenary.nvim'), clone('CopilotC-Nvim/CopilotChat.nvim', 'CopilotChat.nvim')] },
@@ -246,7 +249,12 @@ function install(id) {
   (async () => {
     try {
       add('Detected: ' + ENV.label + (ENV.pm ? ' (using ' + ENV.pm + ')' : ''));
-      const code = await runStages(t.steps(), add, env);
+      if (await Promise.resolve(t.check()).catch(() => false)) {
+        add(t.title + ' is already installed. Nothing to download.');
+        run.state = 'done';
+        return;
+      }
+      const code = await runStages((t.steps() || []).filter(Boolean), add, env);
       if (t.link) linkBins(t.link);
       const ok = code === 0 && !!(await Promise.resolve(t.check()).catch(() => false));
       if (!ok) {

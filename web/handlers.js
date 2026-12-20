@@ -161,6 +161,7 @@ export function createHandlers(c) {
     find: (replace) => keys(vim() ? (replace ? ':%s/' : '/') : (replace ? '<C-o>:%s/' : '<C-o>/')),
     runFile: () => runCurrentFile(c),
     openTerminal: () => runInPanel(c, '', {}),
+    runInPanel: (cmd) => runInPanel(c, String(cmd || ''), { raw: true }),
     runClaude: () => runInPanel(c, 'claude', { raw: true }),
     about() {
       const e = S.env;
