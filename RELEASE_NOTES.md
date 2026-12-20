@@ -1,3 +1,9 @@
+## What's new in 0.5.9
+
+- **Copilot sign-in works.** Two bugs stopped it. (1) On Termux, Node reports its platform as "android", and the Copilot server then looked for a file-watcher module that does not exist for Android and quit immediately with exit code 1 ("Client copilot quit with exit code 1"). The app now gives the server a stand-in for that module, only on Android, so the server starts. (2) The sign-in code read Copilot's answer incorrectly, so it always reported "GitHub did not return a sign-in code" even when the connection was fine. Both are fixed: the code now appears with Copy code and Open GitHub buttons.
+- **Already signed in is detected.** The Copilot panel checks in the background who is signed in, so a login made earlier, or through the terminal button, shows up by itself instead of asking you to sign in again.
+- **Better error details.** When the Copilot server fails, the log lines shown now keep the end of each line, where the actual error message is.
+
 ## What's new in 0.5.8
 
 - **You can copy text from the terminal.** The Terminal panel has three new buttons. **Select** turns on finger selection: drag over the text to highlight it. **Copy** copies the highlighted text. **Copy all** copies everything in the terminal in one tap, which is the easy way to share a long error. Turn Select off to scroll again.

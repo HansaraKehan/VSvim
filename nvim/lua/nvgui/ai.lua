@@ -54,6 +54,34 @@ local function ls_dir() return (uv.os_homedir() or '') .. '/.nvgui/copilot-ls' e
 local function ls_entry() return ls_dir() .. '/node_modules/@github/copilot-language-server/dist/language-server.js' end
 local function ls_ready() return uv.fs_stat(ls_entry()) ~= nil end
 
+-- Termux reports its platform as "android". The Copilot server then looks for a native file watcher module for
+-- Android, which does not exist, and quits at once with exit code 1. This small file is loaded into Node before the
+-- server and, on Android only, answers with a stand-in that watches nothing. Completions and chat do not need it.
+local SHIM = [[
+if (process.platform === 'android') {
+  const Module = require('module');
+  const load = Module._load;
+  Module._load = function (request) {
+    if (typeof request === 'string' && /watcher\.node$/.test(request)) {
+      return { writeSnapshot: async () => {}, getEventsSince: async () => [], subscribe: async () => {}, unsubscribe: async () => {} };
+    }
+    return load.apply(this, arguments);
+  };
+}
+]]
+local function write_shim()
+  local path = ls_dir() .. '/android-shim.js'
+  local ok = pcall(function()
+    vim.fn.mkdir(ls_dir(), 'p')
+    local f = assert(io.open(path, 'w')); f:write(SHIM); f:close()
+  end)
+  if not ok then return end
+  local o = vim.env.NODE_OPTIONS
+  if not (o and o:find(path, 1, true)) then
+    vim.env.NODE_OPTIONS = (o and o ~= '' and (o .. ' ') or '') .. '--require ' .. path
+  end
+end
+
 -- The last lines of Neovim's language server log, where the Copilot server's own error message ends up.
 local function lsp_log_tail(n)
   local ok, name = pcall(function() return vim.lsp.log.get_filename() end)
@@ -64,7 +92,11 @@ local function lsp_log_tail(n)
   for l in f:lines() do lines[#lines + 1] = l; if #lines > 400 then table.remove(lines, 1) end end
   f:close()
   local out = {}
-  for i = math.max(1, #lines - n + 1), #lines do out[#out + 1] = lines[i]:sub(1, 300) end
+  for i = math.max(1, #lines - n + 1), #lines do
+    local l = lines[i]
+    if #l > 400 then l = '...' .. l:sub(-400) end
+    out[#out + 1] = l
+  end
   return table.concat(out, '\n')
 end
 
@@ -120,6 +152,7 @@ local function start_copilot()
   if M._started then return true, false end
   M._started = true
   M.state.setup_error = nil
+  write_shim()
   local ok2, err = pcall(copilot.setup, {
     server = { type = 'nodejs', custom_server_filepath = ls_entry() },
     suggestion = { enabled = true, auto_trigger = true, keymap = { accept = '<M-l>', next = '<M-]>', prev = '<M-[>', dismiss = '<C-]>' } },
@@ -210,6 +243,22 @@ function M.allow_download()
 end
 
 -- What the Copilot view shows. Cheap: no network, no waiting.
+-- Looks up (in the background) who is signed in, so a login made earlier, or in the terminal, shows up by itself.
+local function refresh_user()
+  if M._checking or (M._checked_at and os.time() - M._checked_at < 4) then return end
+  local cl = client_ready()
+  if not cl then return end
+  M._checking, M._checked_at = true, os.time()
+  coroutine.wrap(function()
+    local ok, e, st = pcall(function() return require('copilot.api').check_status(cl, {}) end)
+    M._checking = false
+    if ok and not e and type(st) == 'table' then
+      M.state.user = st.user
+      if st.user and M.state.signin.phase ~= 'waiting' then M.state.signin = { phase = 'done', user = st.user } end
+    end
+  end)()
+end
+
 function M.info()
   local r = {
     installed = installed('copilot.lua'), chat_installed = installed('CopilotChat.nvim') and installed('plenary.nvim'),
@@ -225,6 +274,7 @@ function M.info()
       r.enabled = ok2 and not dis or nil
       local ok3, c = pcall(cl.get)
       r.running = ok3 and c ~= nil
+      if r.running then refresh_user() end
       if not r.error and type(cl.startup_error) == 'string' and cl.startup_error ~= '' then r.error = cl.startup_error end
     end
   end
@@ -295,19 +345,28 @@ function M.signin()
     local api = require('copilot.api')
     coroutine.wrap(function()
       local ok, err = pcall(function()
-        local st = api.check_status(client, {})
+        -- Every copilot.api call returns three values: err, data, ctx.
+        local _, st = api.check_status(client, {})
         if type(st) == 'table' and st.user then
           M.state.user = st.user
           M.state.signin = { phase = 'done', user = st.user }
           return
         end
-        local init = api.sign_in_initiate(client)
-        if type(init) ~= 'table' or not init.userCode then error('GitHub did not return a sign-in code. Check the connection.') end
+        local ierr, init = api.sign_in_initiate(client)
+        if ierr then error('GitHub sign-in could not start: ' .. (type(ierr) == 'table' and (ierr.message or vim.inspect(ierr)) or tostring(ierr))) end
+        if type(init) ~= 'table' then error('GitHub did not return a sign-in code. Check the connection.') end
+        if init.status == 'AlreadySignedIn' or init.user then
+          M.state.user = init.user
+          M.state.signin = { phase = 'done', user = init.user }
+          return
+        end
+        if not init.userCode then error('GitHub did not return a sign-in code. Check the connection.') end
         M.state.signin = { phase = 'waiting', code = init.userCode, url = init.verificationUri or 'https://github.com/login/device', at = os.time() }
-        local res = api.sign_in_confirm(client, { userCode = init.userCode })
-        local user = type(res) == 'table' and (res.user or res.status == 'OK' and 'signed in') or nil
+        local cerr, res = api.sign_in_confirm(client, { userCode = init.userCode })
+        if cerr then error('Sign-in was not completed: ' .. (type(cerr) == 'table' and (cerr.message or vim.inspect(cerr)) or tostring(cerr))) end
+        local user = type(res) == 'table' and (res.user or (res.status == 'OK' and 'signed in')) or nil
         if user then
-          M.state.user = type(user) == 'string' and user or nil
+          M.state.user = type(user) == 'string' and user ~= 'signed in' and user or nil
           M.state.signin = { phase = 'done', user = M.state.user }
         else
           error('Sign-in was not completed. Try again.')
