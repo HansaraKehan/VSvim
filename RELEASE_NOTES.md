@@ -1,3 +1,9 @@
+## What's new in 0.5.12
+
+- **Chat sign-in fixed ("attempt to index local 'res'").** The newer Copilot server keeps its login in its own database instead of the old `~/.config/github-copilot/apps.json` file that Copilot Chat reads, so chat found no login and tried to sign in by itself, and that step failed with no message. The chat now asks for its own GitHub code the first time (same Copilot app and account), shows it with Copy and Open GitHub buttons, saves the login, and then answers your question by itself. This is done with curl, so a network problem is shown in words instead of an empty error.
+- **Chat works on Termux.** Copilot Chat writes temporary files to `/tmp`, which Termux does not have, so chat requests would have failed right after sign-in. It now uses Neovim's own temporary folder.
+- **Clearer network errors.** When the model list cannot be loaded, the message now also says whether curl can reach GitHub, and why not if it cannot.
+
 ## What's new in 0.5.11
 
 - **Fixed "Copilot Chat failed: Model not found".** Copilot Chat keeps the list of models for 5 minutes, and that included an empty list from a request that ran before sign-in finished (or failed for a moment), so every question failed the same way. The app now forgets an empty list and asks again, and picks a model your account really has (it tries GPT-4.1, GPT-4o and GPT-5 mini, then any other available model) instead of insisting on one default.

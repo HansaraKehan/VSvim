@@ -18,7 +18,7 @@ import { runSpec, execHooks, GOTO_LUA } from './exec.js';
 import { createOverview } from './overview.js';
 import { attachTabDrag, tabDragJustEnded } from './tabdrag.js';
 
-const VERSION = '0.5.11';
+const VERSION = '0.5.12';
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } },

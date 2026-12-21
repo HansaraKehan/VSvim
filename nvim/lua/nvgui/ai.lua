@@ -512,6 +512,8 @@ function M.ensure_chat()
   local ok, chat = pcall(require, 'CopilotChat')
   if not ok then return nil, tostring(chat) end
   if M._chat_ready then return chat end
+  -- Termux has no /tmp, so the standard temporary file name fails and every chat request with it. Use Neovim's own.
+  os.tmpname = function() return vim.fn.tempname() end
   local ok2, err = pcall(chat.setup, { log_level = 'warn', log_path = CHAT_LOG, debug = false })
   if not ok2 then return nil, tostring(err) end
   pcall(function()
@@ -626,6 +628,114 @@ function M.chat_set_model(id)
   return true
 end
 
+-- ---- Chat sign-in. The newer Copilot server keeps its login in its own database, not in
+-- ~/.config/github-copilot/apps.json where Copilot Chat looks for it. So chat gets its own GitHub code
+-- (same Copilot app, same account), done here with curl so that any network error is shown, and the token is
+-- saved in that file for Copilot Chat to find.
+local CHAT_CLIENT_ID = 'Iv1.b507a08c87ecfe98'
+
+local function copilot_config_dir()
+  local x = vim.env.XDG_CONFIG_HOME
+  if x and x ~= '' and uv.fs_stat(x) then return x end
+  return (uv.os_homedir() or '') .. '/.config'
+end
+
+local function read_json(path)
+  local f = io.open(path, 'r')
+  if not f then return nil end
+  local txt = f:read('*a'); f:close()
+  local ok, d = pcall(vim.json.decode, txt)
+  return ok and type(d) == 'table' and d or nil
+end
+
+local function have_chat_token()
+  local dir = copilot_config_dir() .. '/github-copilot/'
+  for _, n in ipairs({ 'hosts.json', 'apps.json' }) do
+    local d = read_json(dir .. n)
+    if d then
+      for k, v in pairs(d) do
+        if k:find('github.com', 1, true) and type(v) == 'table' and v.oauth_token then return true end
+      end
+    end
+  end
+  local t = read_json(vim.fn.stdpath('data') .. '/copilot_chat/tokens.json')
+  return t ~= nil and t.github_copilot ~= nil
+end
+
+local function save_chat_token(token)
+  local dir = copilot_config_dir() .. '/github-copilot'
+  vim.fn.mkdir(dir, 'p', 448)
+  local path = dir .. '/apps.json'
+  local d = read_json(path) or {}
+  d['github.com:' .. CHAT_CLIENT_ID] = { user = M.state.user or 'github-user', oauth_token = token, githubAppId = CHAT_CLIENT_ID }
+  local f = assert(io.open(path, 'w'))
+  f:write(vim.json.encode(d)); f:close()
+  pcall(uv.fs_chmod, path, 384)
+end
+
+-- POST a form with curl. cb(decoded_json) or cb(nil, error_text).
+local function curl_form(url, fields, cb)
+  local args = { 'curl', '-sS', '--max-time', '20', '-X', 'POST', url, '-H', 'Accept: application/json' }
+  for k, v in pairs(fields) do vim.list_extend(args, { '--data-urlencode', k .. '=' .. v }) end
+  local ok, err = pcall(vim.system, args, { text = true }, vim.schedule_wrap(function(o)
+    if o.code ~= 0 then
+      return cb(nil, vim.trim((o.stderr or '') ~= '' and o.stderr or ('curl exit code ' .. tostring(o.code))))
+    end
+    local okj, d = pcall(vim.json.decode, o.stdout or '')
+    if not okj or type(d) ~= 'table' then return cb(nil, 'Unexpected answer from GitHub: ' .. (o.stdout or ''):sub(1, 200)) end
+    cb(d)
+  end))
+  if not ok then cb(nil, tostring(err)) end
+end
+
+local function chat_login(c, on_done, on_fail)
+  if M._chat_login then return end
+  M._chat_login = true
+  curl_form('https://github.com/login/device/code', { client_id = CHAT_CLIENT_ID }, function(d, err)
+    if not d or not d.device_code then
+      M._chat_login = false
+      return on_fail('Could not start the chat sign-in: ' .. tostring(err or (d and (d.error_description or d.error)) or 'no answer from GitHub'))
+    end
+    c.auth = { code = d.user_code, url = d.verification_uri or 'https://github.com/login/device' }
+    local interval = (tonumber(d.interval) or 5) + 1
+    local deadline = os.time() + (tonumber(d.expires_in) or 900)
+    local function poll()
+      if M.state.chat ~= c then M._chat_login = false; return end  -- the chat was cleared meanwhile
+      if os.time() > deadline then
+        M._chat_login, c.auth = false, nil
+        return on_fail('The chat sign-in code expired. Ask again.')
+      end
+      curl_form('https://github.com/login/oauth/access_token', {
+        client_id = CHAT_CLIENT_ID, device_code = d.device_code, grant_type = 'urn:ietf:params:oauth:grant-type:device_code',
+      }, function(r, e)
+        if r and r.access_token then
+          M._chat_login, c.auth = false, nil
+          local ok, serr = pcall(save_chat_token, r.access_token)
+          if not ok then return on_fail('Could not save the chat sign-in: ' .. tostring(serr)) end
+          return on_done()
+        end
+        local code = r and r.error
+        if code == 'authorization_pending' or code == 'slow_down' or (not r and e) then
+          if code == 'slow_down' then interval = interval + 5 end
+          return vim.defer_fn(poll, interval * 1000)
+        end
+        M._chat_login, c.auth = false, nil
+        on_fail('Chat sign-in failed: ' .. tostring(code or e or 'unknown'))
+      end)
+    end
+    vim.defer_fn(poll, interval * 1000)
+  end)
+end
+
+-- What curl says about reaching GitHub's API, for error messages.
+local function curl_probe(cb)
+  local ok = pcall(vim.system, { 'curl', '-sS', '-m', '15', '-o', '/dev/null', '-w', '%{http_code}', 'https://api.github.com/' }, { text = true },
+    vim.schedule_wrap(function(o)
+      if o.code == 0 then cb('curl reaches GitHub (HTTP ' .. vim.trim(o.stdout or '') .. ')') else cb('curl cannot reach GitHub: ' .. vim.trim((o.stderr or '') ~= '' and o.stderr or ('exit code ' .. tostring(o.code)))) end
+    end))
+  if not ok then cb('curl could not be run') end
+end
+
 function M.chat_ask(prompt, history, context, ctxname)
   local chat, cerr = M.ensure_chat()
   if not chat then return { phase = 'error', error = cerr or 'Copilot Chat is not available.' } end
@@ -635,50 +745,53 @@ function M.chat_ask(prompt, history, context, ctxname)
   end
   local c = M.state.chat
   if c.phase == 'thinking' then return c end
-  hook_notify()
   c.messages = c.messages or {}
   table.insert(c.messages, { role = 'user', text = prompt, file = (type(ctxname) == 'string' and ctxname ~= '') and ctxname or nil })
   c.phase, c.error, c.auth, c.log_pos = 'thinking', nil, nil, chat_log_size()
-  c.asked_at = os.time()
   local full = prompt
   if type(history) == 'string' and history ~= '' then full = history .. '\n\nUser: ' .. prompt end
   if type(context) == 'string' and context ~= '' then full = context .. '\n\n' .. full end
-  local client = chat_client()
   local started = #c.messages
-  local function fail(msg) vim.schedule(function() c.phase, c.error, c.auth = 'error', msg, nil end) end
-  require('plenary.async').run(function()
-    local models = load_models(client)
-    if next(models) == nil then
-      local e = chat_log_error(c.log_pos)
-      return fail('Could not load the Copilot model list' .. (e and (': ' .. e) or '. Check that you are online and signed in.'))
-    end
-    local model = pick_model(models, M.state.chat_model or chat.config.model)
-    vim.schedule(function()
-      c.model = model
-      local ok2, err = pcall(chat.ask, full, {
-        headless = true,
-        model = model,
-        callback = function(response)
-          local text = type(response) == 'table' and (response.content or response.message) or tostring(response or '')
-          table.insert(c.messages, { role = 'assistant', text = text or '' })
-          c.phase, c.auth = 'idle', nil
-        end,
-      })
-      if not ok2 then c.phase, c.error = 'error', tostring(err) end
+  local function fail(msg) vim.schedule(function() if M.state.chat == c then c.phase, c.error, c.auth = 'error', msg, nil end end) end
+
+  local function go()
+    c.asked_at = os.time()
+    local client = chat_client()
+    require('plenary.async').run(function()
+      local models = load_models(client)
+      if next(models) == nil then
+        local e = chat_log_error(c.log_pos)
+        return vim.schedule(function()
+          curl_probe(function(net)
+            fail('Could not load the Copilot model list' .. (e and (': ' .. e) or '.') .. '\n' .. net)
+          end)
+        end)
+      end
+      local model = pick_model(models, M.state.chat_model or chat.config.model)
+      vim.schedule(function()
+        c.model = model
+        local ok2, err = pcall(chat.ask, full, {
+          headless = true,
+          model = model,
+          callback = function(response)
+            local text = type(response) == 'table' and (response.content or response.message) or tostring(response or '')
+            table.insert(c.messages, { role = 'assistant', text = text or '' })
+            c.phase, c.auth = 'idle', nil
+          end,
+        })
+        if not ok2 then c.phase, c.error = 'error', tostring(err) end
+      end)
     end)
-  end)
-  -- If no reply ever arrives (not signed in, offline) stop spinning and say so.
-  vim.defer_fn(function()
-    if c.phase == 'thinking' and #c.messages == started and not c.auth then
-      check_chat_error()
-      if c.phase == 'thinking' then c.phase, c.error = 'error', 'No reply from Copilot Chat after 60 seconds. Check that you are online, then try again.' end
-    end
-  end, 60000)
-  vim.defer_fn(function()
-    if c.phase == 'thinking' and #c.messages == started then
-      c.phase, c.error = 'error', 'Chat sign-in was not completed in time. Try again.'
-    end
-  end, 300000)
+    -- If no reply ever arrives (offline) stop spinning and say so.
+    vim.defer_fn(function()
+      if M.state.chat == c and c.phase == 'thinking' and #c.messages == started then
+        check_chat_error()
+        if c.phase == 'thinking' then c.phase, c.error = 'error', 'No reply from Copilot Chat after 90 seconds. Check that you are online, then try again.' end
+      end
+    end, 90000)
+  end
+
+  if have_chat_token() then go() else chat_login(c, function() reset_chat_cache(); go() end, fail) end
   return c
 end
 
