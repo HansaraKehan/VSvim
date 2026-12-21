@@ -261,11 +261,13 @@ local function refresh_user()
   end)()
 end
 
+local refresh_models_hook = function() end
 function M.info()
   check_chat_error_hook()
+  if M.state.user and installed('CopilotChat.nvim') and M._chat_ready then pcall(refresh_models_hook) end
   local r = {
     installed = installed('copilot.lua'), chat_installed = installed('CopilotChat.nvim') and installed('plenary.nvim'),
-    node = node_major(), server = server_type(), signin = M.state.signin, chat = M.state.chat,
+    node = node_major(), server = server_type(), signin = M.state.signin, chat = M.state.chat, chat_models = M.state.chat_models, chat_model = M.state.chat_model or M.state.chat.model,
     error = M.state.setup_error, user = M.state.user, enabled = nil, installer = installer_status(),
     nvim_ok = vim.fn.has('nvim-0.11') == 1,
     missing = missing_tools(), consent = consented(), log = M.state.log,
@@ -510,17 +512,17 @@ function M.ensure_chat()
   local ok, chat = pcall(require, 'CopilotChat')
   if not ok then return nil, tostring(chat) end
   if M._chat_ready then return chat end
-  local ok2, err = pcall(chat.setup, { log_level = 'error', log_path = CHAT_LOG, debug = false })
+  local ok2, err = pcall(chat.setup, { log_level = 'warn', log_path = CHAT_LOG, debug = false })
   if not ok2 then return nil, tostring(err) end
   pcall(function()
     local plog = require('plenary.log')
     plog.new({
-      plugin = 'CopilotChat', level = 'error', use_console = false, use_file = true, outfile = CHAT_LOG,
+      plugin = 'CopilotChat', level = 'warn', use_console = false, use_file = true, outfile = CHAT_LOG,
       fmt_msg = function(_, mode_name, src_path, src_line, msg)
         return string.format('[%-6s%s] %s:%s: %s\n', mode_name:upper(), os.date(), src_path, src_line, msg)
       end,
     }, true)
-    plog.level = 'error'
+    plog.level = 'warn'
   end)
   M._chat_ready = true
   return chat
@@ -535,7 +537,8 @@ local function chat_log_error(pos)
   f:close()
   for line in txt:gmatch('[^\n]+') do
     local msg = line:match('^%[ERROR[^%]]*%]%s+[^:]*:%d+:%s*(.*)$') or line:match('^%[FATAL[^%]]*%]%s+[^:]*:%d+:%s*(.*)$')
-    if msg and msg ~= '' then return msg:sub(1, 400) end
+      or line:match('^%[WARN[^%]]*%]%s+[^:]*:%d+:%s*(.*)$')
+    if msg and msg ~= '' and not msg:find('falling back', 1, true) then return msg:sub(1, 400) end
   end
   return nil
 end
@@ -560,6 +563,69 @@ end
 
 check_chat_error_hook = check_chat_error
 
+local function chat_client()
+  local ok, c = pcall(require, 'CopilotChat.client')
+  return ok and c or nil
+end
+
+-- Copilot Chat remembers the model list for 5 minutes, even an empty one from a failed or too early request
+-- (for example before sign-in finished). That made "Model not found" stick. This forgets it.
+local function reset_chat_cache()
+  local c = chat_client()
+  if c and c.provider_cache then
+    for _, pc in pairs(c.provider_cache) do
+      pc.models, pc.models_expires_at, pc.headers, pc.expires_at, pc.infos, pc.infos_expires_at = nil, nil, nil, nil, nil, nil
+    end
+  end
+end
+
+local PREFER = { 'gpt-4.1', 'gpt-4o', 'gpt-5-mini', 'auto', 'claude-sonnet-4', 'gemini-2.5-pro' }
+-- The chosen model if the account has it, else the best one that it does have.
+local function pick_model(models, want)
+  local function usable(id) local m = models[id]; return m ~= nil and m.picker ~= false end
+  if want and usable(want) then return want end
+  for _, id in ipairs(PREFER) do if usable(id) then return id end end
+  local ids = vim.tbl_keys(models)
+  table.sort(ids)
+  for _, id in ipairs(ids) do if usable(id) then return id end end
+  return ids[1]
+end
+
+local function load_models(client)
+  local ok, m = pcall(function() return client:models() end)
+  m = ok and m or {}
+  if next(m) == nil then
+    reset_chat_cache()
+    ok, m = pcall(function() return client:models() end)
+    m = ok and m or {}
+  end
+  return m
+end
+
+-- Loads the list of models this account can use, in the background, for the model menu.
+local function refresh_models()
+  if M._models_loading or (M._models_at and os.time() - M._models_at < 120) then return end
+  local client = chat_client()
+  if not client or not M._chat_ready then return end
+  M._models_loading, M._models_at = true, os.time()
+  require('plenary.async').run(function()
+    local m = load_models(client)
+    local list = {}
+    for id, mm in pairs(m) do
+      if mm.picker ~= false then list[#list + 1] = { id = id, name = mm.name or id, mult = mm.multiplier } end
+    end
+    table.sort(list, function(x, y) return x.id < y.id end)
+    vim.schedule(function() M.state.chat_models = list; M._models_loading = false end)
+  end)
+end
+
+refresh_models_hook = refresh_models
+
+function M.chat_set_model(id)
+  M.state.chat_model = (type(id) == 'string' and id ~= '') and id or nil
+  return true
+end
+
 function M.chat_ask(prompt, history, context, ctxname)
   local chat, cerr = M.ensure_chat()
   if not chat then return { phase = 'error', error = cerr or 'Copilot Chat is not available.' } end
@@ -577,17 +643,31 @@ function M.chat_ask(prompt, history, context, ctxname)
   local full = prompt
   if type(history) == 'string' and history ~= '' then full = history .. '\n\nUser: ' .. prompt end
   if type(context) == 'string' and context ~= '' then full = context .. '\n\n' .. full end
-  local ok2, err = pcall(chat.ask, full, {
-    headless = true,
-    callback = function(response)
-      local text = type(response) == 'table' and (response.content or response.message) or tostring(response or '')
-      table.insert(c.messages, { role = 'assistant', text = text or '' })
-      c.phase, c.auth = 'idle', nil
-    end,
-  })
-  if not ok2 then c.phase, c.error = 'error', tostring(err) end
-  -- If no reply ever arrives (not signed in, offline) stop spinning and say so.
+  local client = chat_client()
   local started = #c.messages
+  local function fail(msg) vim.schedule(function() c.phase, c.error, c.auth = 'error', msg, nil end) end
+  require('plenary.async').run(function()
+    local models = load_models(client)
+    if next(models) == nil then
+      local e = chat_log_error(c.log_pos)
+      return fail('Could not load the Copilot model list' .. (e and (': ' .. e) or '. Check that you are online and signed in.'))
+    end
+    local model = pick_model(models, M.state.chat_model or chat.config.model)
+    vim.schedule(function()
+      c.model = model
+      local ok2, err = pcall(chat.ask, full, {
+        headless = true,
+        model = model,
+        callback = function(response)
+          local text = type(response) == 'table' and (response.content or response.message) or tostring(response or '')
+          table.insert(c.messages, { role = 'assistant', text = text or '' })
+          c.phase, c.auth = 'idle', nil
+        end,
+      })
+      if not ok2 then c.phase, c.error = 'error', tostring(err) end
+    end)
+  end)
+  -- If no reply ever arrives (not signed in, offline) stop spinning and say so.
   vim.defer_fn(function()
     if c.phase == 'thinking' and #c.messages == started and not c.auth then
       check_chat_error()

@@ -1,6 +1,6 @@
 // The views that can be shown in a side bar or panel. Each one fills ctx.el and sets ctx.draw (and ctx.poll in ms).
 import { call, cmd, lua, api, token } from './rpc.js';
-import { $, esc, ic, btn, el, toast, fail, dialog, writeClip } from './util.js';
+import { $, esc, ic, btn, el, toast, fail, dialog, writeClip, popupMenu } from './util.js';
 import { S, bus } from './state.js';
 import { baseName, groupGit, filterActions, SEVERITY } from './logic.js';
 import { ACTIONS } from './actions.js';
@@ -545,9 +545,9 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
   const SEND_ICON = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span style="flex:1"></span><button class="tbtn cp-clear" title="Start a new chat">New chat</button></div>' +
     '<div class="cp-msgs"></div><div class="cp-auth"></div><div class="cp-inbox"><textarea class="cp-q" rows="1" placeholder="Ask Copilot" autocapitalize="sentences"></textarea>' +
-    '<div class="cp-inbar"><button class="cp-ctx" title="Send the open file along with your question">+ Current file</button><button class="cp-send" title="Send">' + SEND_ICON + '</button></div></div></div></div>';
+    '<div class="cp-inbar"><button class="cp-ctx" title="Send the open file along with your question">+ Current file</button><button class="cp-ctx cp-model" title="Choose the model that answers">Model \u25be</button><button class="cp-send" title="Send">' + SEND_ICON + '</button></div></div></div></div>';
   const $q = (s) => ctx.el.querySelector(s);
-  const acct = $q('.cp-acct'), msgs = $q('.cp-msgs'), auth = $q('.cp-auth'), q = $q('.cp-q'), send = $q('.cp-send'), ctxBtn = $q('.cp-ctx');
+  const acct = $q('.cp-acct'), msgs = $q('.cp-msgs'), auth = $q('.cp-auth'), q = $q('.cp-q'), send = $q('.cp-send'), ctxBtn = $q('.cp-ctx:not(.cp-model)'), modelBtn = $q('.cp-model');
   let useFile = false;
   let tools = {}, info = null, sigAcct = '', sigMsgs = '', busy = false;
 
@@ -688,6 +688,7 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
     chatBox.style.display = i && i.installed ? '' : 'none';
     if (!i || !i.installed) return;
     const c = i.chat || { messages: [], phase: 'idle' };
+    modelBtn.textContent = (i.chat_model || 'Model') + ' \u25be';
     const key = JSON.stringify([c, i.chat_installed]);
     if (key === sigMsgs) return;
     sigMsgs = key;
@@ -736,6 +737,14 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
   };
 
   q.oninput = autoGrow;
+  modelBtn.onclick = () => {
+    const list = (info && info.chat_models) || [];
+    if (!list.length) { toast('Loading the model list… try again in a moment'); AI('chat_set_model', info && info.chat_model || ''); return; }
+    const cur = info.chat_model;
+    const items = list.map((m) => ({ label: m.name || m.id, hint: m.mult && m.mult !== 1 ? m.mult + 'x' : '', checked: m.id === cur, run: async () => { await AI('chat_set_model', m.id); sigMsgs = ''; ctx.draw(); } }));
+    const r = modelBtn.getBoundingClientRect();
+    popupMenu(items, r.left, Math.max(4, r.top - Math.min(items.length * 34 + 8, window.innerHeight * 0.6)));
+  };
   ctxBtn.onclick = () => { useFile = !useFile; ctxBtn.classList.toggle('on', useFile); ctxBtn.textContent = useFile ? '\u2713 Current file' : '+ Current file'; };
 
   const doSend = async () => {

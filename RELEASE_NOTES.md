@@ -1,3 +1,9 @@
+## What's new in 0.5.11
+
+- **Fixed "Copilot Chat failed: Model not found".** Copilot Chat keeps the list of models for 5 minutes, and that included an empty list from a request that ran before sign-in finished (or failed for a moment), so every question failed the same way. The app now forgets an empty list and asks again, and picks a model your account really has (it tries GPT-4.1, GPT-4o and GPT-5 mini, then any other available model) instead of insisting on one default.
+- **Model menu.** A new **Model** button in the chat box lists the models your account can use, so you can choose which one answers. The choice is kept until you pick another.
+- **Real reasons for chat failures.** If the model list still cannot be loaded, the chat now says why (for example a sign-in or network problem) instead of "Model not found". Press Copy error to share it.
+
 ## What's new in 0.5.10
 
 - **Inline suggestions can be turned off and on.** The switch in the Copilot panel now works, for every file, and remembers your choice after a restart. Before, the button changed nothing visible and could not turn suggestions back on.
