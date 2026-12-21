@@ -186,15 +186,16 @@ local function quiet_notify()
   end
 end
 
+local hook_suggestions_late = function() end
 function M.setup()
   quiet_notify()
   ensure_rtp()
+  M._late_hook = true
   vim.api.nvim_create_autocmd('VimEnter', { once = true, callback = function()
     -- Copilot downloads its language server on first use, so wait until the user has allowed that.
     if consented() then boot() end
-    local ok3, chat = pcall(require, 'CopilotChat')
-    -- Quiet logging: a multi-line message would make the embedded UI wait for Enter and freeze the editor.
-    if ok3 then pcall(chat.setup, { log_level = 'fatal', debug = false }) end
+    if M.ensure_chat then M.ensure_chat() end
+    hook_suggestions_late()
   end })
 end
 
@@ -244,6 +245,7 @@ end
 
 -- What the Copilot view shows. Cheap: no network, no waiting.
 -- Looks up (in the background) who is signed in, so a login made earlier, or in the terminal, shows up by itself.
+local check_chat_error_hook = function() end
 local function refresh_user()
   if M._checking or (M._checked_at and os.time() - M._checked_at < 4) then return end
   local cl = client_ready()
@@ -260,6 +262,7 @@ local function refresh_user()
 end
 
 function M.info()
+  check_chat_error_hook()
   local r = {
     installed = installed('copilot.lua'), chat_installed = installed('CopilotChat.nvim') and installed('plenary.nvim'),
     node = node_major(), server = server_type(), signin = M.state.signin, chat = M.state.chat,
@@ -270,8 +273,7 @@ function M.info()
   if r.installed then
     local ok, cl = pcall(require, 'copilot.client')
     if ok then
-      local ok2, dis = pcall(cl.is_disabled)
-      r.enabled = ok2 and not dis or nil
+      r.enabled = M.state.suggestions
       local ok3, c = pcall(cl.get)
       r.running = ok3 and c ~= nil
       if r.running then refresh_user() end
@@ -447,23 +449,41 @@ end
 -- Re-checks who is signed in (used after the view opens).
 function M.refresh()
   if not installed('copilot.lua') then return false end
-  local cl = client_ready()
-  if not cl then return false end
-  coroutine.wrap(function()
-    local ok, st = pcall(require('copilot.api').check_status, cl, {})
-    if ok and type(st) == 'table' then
-      M.state.user = st.user
-      if st.user and M.state.signin.phase ~= 'waiting' then M.state.signin = { phase = 'done', user = st.user } end
-    end
-  end)()
+  M._checked_at = nil
+  refresh_user()
   return true
 end
 
+-- Inline suggestions on or off for every buffer. The choice is kept in ~/.nvgui/suggestions-off.
+local function sugg_file() return (uv.os_homedir() or '') .. '/.nvgui/suggestions-off' end
+M.state.suggestions = uv.fs_stat(sugg_file()) == nil
+
+local function apply_suggestions()
+  local on = M.state.suggestions
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do pcall(function() vim.b[b].copilot_suggestion_auto_trigger = on end) end
+  if not on then pcall(function() require('copilot.suggestion').dismiss() end) end
+end
+
+local function hook_suggestions()
+  if M._sugg_hooked then return end
+  M._sugg_hooked = true
+  vim.api.nvim_create_autocmd({ 'BufNew', 'BufEnter', 'BufWinEnter' }, {
+    group = vim.api.nvim_create_augroup('nvgui_suggestions', { clear = true }),
+    callback = function(a) pcall(function() vim.b[a.buf].copilot_suggestion_auto_trigger = M.state.suggestions end) end,
+  })
+  apply_suggestions()
+end
+
+hook_suggestions_late = hook_suggestions
+
 function M.toggle(enable)
-  if not installed('copilot.lua') then return false end
-  local ok, sug = pcall(require, 'copilot.suggestion')
-  if not ok then return false end
-  pcall(vim.cmd, enable and 'Copilot enable' or 'Copilot disable')
+  M.state.suggestions = enable and true or false
+  pcall(function()
+    vim.fn.mkdir((uv.os_homedir() or '') .. '/.nvgui', 'p')
+    if M.state.suggestions then os.remove(sugg_file()) else local f = io.open(sugg_file(), 'w'); if f then f:write('off\n'); f:close() end end
+  end)
+  hook_suggestions()
+  apply_suggestions()
   return true
 end
 
@@ -480,19 +500,83 @@ local function hook_notify()
   end)
 end
 
-function M.chat_ask(prompt, history)
-  if not installed('CopilotChat.nvim') then return { phase = 'error', error = 'Install Copilot Chat first.' } end
+local CHAT_LOG = vim.fn.stdpath('state') .. '/CopilotChat.log'
+
+-- Sets Copilot Chat up once. Its messages go to a log file only (a message on screen would freeze the embedded UI),
+-- and that file is read below, because in headless mode Copilot Chat reports errors nowhere else.
+function M.ensure_chat()
+  if not installed('CopilotChat.nvim') then return nil, 'Install Copilot Chat first.' end
   ensure_rtp()
   local ok, chat = pcall(require, 'CopilotChat')
-  if not ok then return { phase = 'error', error = tostring(chat) } end
+  if not ok then return nil, tostring(chat) end
+  if M._chat_ready then return chat end
+  local ok2, err = pcall(chat.setup, { log_level = 'error', log_path = CHAT_LOG, debug = false })
+  if not ok2 then return nil, tostring(err) end
+  pcall(function()
+    local plog = require('plenary.log')
+    plog.new({
+      plugin = 'CopilotChat', level = 'error', use_console = false, use_file = true, outfile = CHAT_LOG,
+      fmt_msg = function(_, mode_name, src_path, src_line, msg)
+        return string.format('[%-6s%s] %s:%s: %s\n', mode_name:upper(), os.date(), src_path, src_line, msg)
+      end,
+    }, true)
+    plog.level = 'error'
+  end)
+  M._chat_ready = true
+  return chat
+end
+
+-- Errors written to the Copilot Chat log since this question was asked.
+local function chat_log_error(pos)
+  local f = io.open(CHAT_LOG, 'r')
+  if not f then return nil end
+  f:seek('set', pos or 0)
+  local txt = f:read('*a') or ''
+  f:close()
+  for line in txt:gmatch('[^\n]+') do
+    local msg = line:match('^%[ERROR[^%]]*%]%s+[^:]*:%d+:%s*(.*)$') or line:match('^%[FATAL[^%]]*%]%s+[^:]*:%d+:%s*(.*)$')
+    if msg and msg ~= '' then return msg:sub(1, 400) end
+  end
+  return nil
+end
+
+local function chat_log_size()
+  local st = uv.fs_stat(CHAT_LOG)
+  return st and st.size or 0
+end
+
+local function check_chat_error()
+  local c = M.state.chat
+  if c.phase ~= 'thinking' or c.auth then return end
+  local e = chat_log_error(c.log_pos)
+  if e then
+    c.phase = 'error'
+    c.error = 'Copilot Chat failed: ' .. e
+    if e:lower():find('token') or e:lower():find('auth') or e:lower():find('401') or e:lower():find('oauth') then
+      c.error = c.error .. '\nTry signing out and signing in again.'
+    end
+  end
+end
+
+check_chat_error_hook = check_chat_error
+
+function M.chat_ask(prompt, history, context, ctxname)
+  local chat, cerr = M.ensure_chat()
+  if not chat then return { phase = 'error', error = cerr or 'Copilot Chat is not available.' } end
+  if vim.fn.executable('curl') ~= 1 then
+    M.state.chat = { phase = 'error', error = 'Copilot Chat needs curl. In Termux run: pkg install curl', messages = M.state.chat.messages or {} }
+    return M.state.chat
+  end
   local c = M.state.chat
   if c.phase == 'thinking' then return c end
   hook_notify()
   c.messages = c.messages or {}
-  table.insert(c.messages, { role = 'user', text = prompt })
-  c.phase, c.error, c.auth = 'thinking', nil, nil
+  table.insert(c.messages, { role = 'user', text = prompt, file = (type(ctxname) == 'string' and ctxname ~= '') and ctxname or nil })
+  c.phase, c.error, c.auth, c.log_pos = 'thinking', nil, nil, chat_log_size()
+  c.asked_at = os.time()
   local full = prompt
   if type(history) == 'string' and history ~= '' then full = history .. '\n\nUser: ' .. prompt end
+  if type(context) == 'string' and context ~= '' then full = context .. '\n\n' .. full end
   local ok2, err = pcall(chat.ask, full, {
     headless = true,
     callback = function(response)
@@ -506,9 +590,10 @@ function M.chat_ask(prompt, history)
   local started = #c.messages
   vim.defer_fn(function()
     if c.phase == 'thinking' and #c.messages == started and not c.auth then
-      c.phase, c.error = 'error', 'No reply from Copilot Chat. Check that you are signed in and online.'
+      check_chat_error()
+      if c.phase == 'thinking' then c.phase, c.error = 'error', 'No reply from Copilot Chat after 60 seconds. Check that you are online, then try again.' end
     end
-  end, 45000)
+  end, 60000)
   vim.defer_fn(function()
     if c.phase == 'thinking' and #c.messages == started then
       c.phase, c.error = 'error', 'Chat sign-in was not completed in time. Try again.'

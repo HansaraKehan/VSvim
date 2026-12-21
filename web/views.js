@@ -473,13 +473,82 @@ const copyText = (t) => {
   try { navigator.clipboard.writeText(t); return true; } catch (e) { return false; }
 };
 const AI = (fn, ...a) => lua("return require('nvgui.ai')." + fn + '(...)', a);
+// ---- Small, safe Markdown renderer for chat answers (code blocks, lists, headings, bold, italic, inline code, links).
+const mdInline = (raw) => {
+  const parts = String(raw).split(/(`[^`\n]+`)/);
+  return parts.map((seg) => {
+    if (seg.length > 1 && seg[0] === '`' && seg[seg.length - 1] === '`') return '<code>' + esc(seg.slice(1, -1)) + '</code>';
+    let t = esc(seg);
+    t = t.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+    t = t.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>');
+    t = t.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="#" data-u="$2">$1</a>');
+    return t;
+  }).join('').replace(/\n/g, '<br>');
+};
+
+const openUrl = (u) => { if (window.Native && window.Native.openUrl) window.Native.openUrl(u); else window.open(u, '_blank'); };
+
+function renderMd(text, handlers) {
+  const root = el('div', 'cp-body');
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  let para = [], list = null, i = 0;
+  const flushPara = () => { if (para.length) { root.append(el('p', '', mdInline(para.join('\n')))); para = []; } };
+  const flushList = () => { if (list) { root.append(list); list = null; } };
+  while (i < lines.length) {
+    const line = lines[i];
+    const fence = line.match(/^\s*```\s*([\w+#.-]*)\s*$/);
+    if (fence) {
+      flushPara(); flushList();
+      const code = [];
+      i++;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) code.push(lines[i++]);
+      i++;
+      const src = code.join('\n');
+      const box = el('div', 'cp-cb');
+      const head = el('div', 'cp-cb-h');
+      head.append(el('span', '', esc(fence[1] || 'code')));
+      const cp = el('button', '', 'Copy');
+      cp.onclick = () => handlers.copy(src);
+      const ins = el('button', '', 'Insert');
+      ins.title = 'Insert at the cursor in the open file';
+      ins.onclick = () => handlers.insert(src);
+      head.append(cp, ins);
+      const pre = el('pre');
+      const c = el('code'); c.textContent = src; pre.append(c);
+      box.append(head, pre);
+      root.append(box);
+      continue;
+    }
+    const h = line.match(/^(#{1,3})\s+(.*)$/);
+    const ul = line.match(/^\s*[-*+]\s+(.*)$/);
+    const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    const bq = line.match(/^>\s?(.*)$/);
+    if (h) { flushPara(); flushList(); root.append(el('h' + h[1].length, '', mdInline(h[2]))); }
+    else if (ul || ol) {
+      flushPara();
+      const tag = ul ? 'ul' : 'ol';
+      if (!list || list.tagName.toLowerCase() !== tag) { flushList(); list = el(tag); }
+      list.append(el('li', '', mdInline((ul || ol)[1])));
+    }
+    else if (bq) { flushPara(); flushList(); root.append(el('blockquote', '', mdInline(bq[1]))); }
+    else if (!line.trim()) { flushPara(); flushList(); }
+    else { flushList(); para.push(line); }
+    i++;
+  }
+  flushPara(); flushList();
+  root.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[data-u]'); if (a) { e.preventDefault(); openUrl(a.dataset.u); } });
+  return root;
+}
+
 registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', create(ctx) {
   ctx.poll = 1500;
-  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><button class="tbtn cp-clear">Clear</button></div>' +
-    '<div class="cp-msgs"></div><div class="cp-auth"></div><div class="cp-in"><textarea class="search cp-q" rows="2" placeholder="Ask Copilot" autocapitalize="sentences"></textarea>' +
-    '<button class="tbtn cp-send">Send</button></div></div></div>';
+  const SEND_ICON = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span style="flex:1"></span><button class="tbtn cp-clear" title="Start a new chat">New chat</button></div>' +
+    '<div class="cp-msgs"></div><div class="cp-auth"></div><div class="cp-inbox"><textarea class="cp-q" rows="1" placeholder="Ask Copilot" autocapitalize="sentences"></textarea>' +
+    '<div class="cp-inbar"><button class="cp-ctx" title="Send the open file along with your question">+ Current file</button><button class="cp-send" title="Send">' + SEND_ICON + '</button></div></div></div></div>';
   const $q = (s) => ctx.el.querySelector(s);
-  const acct = $q('.cp-acct'), msgs = $q('.cp-msgs'), auth = $q('.cp-auth'), q = $q('.cp-q'), send = $q('.cp-send');
+  const acct = $q('.cp-acct'), msgs = $q('.cp-msgs'), auth = $q('.cp-auth'), q = $q('.cp-q'), send = $q('.cp-send'), ctxBtn = $q('.cp-ctx');
+  let useFile = false;
   let tools = {}, info = null, sigAcct = '', sigMsgs = '', busy = false;
 
   const installBtn = (id, label) => {
@@ -551,14 +620,15 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
     }
     if (i.error) acct.append(empty('<span class="bad">' + esc(i.error) + '</span>'));
     if (s.phase === 'done' || i.user) {
-      acct.append(el('div', 'row top', '<span class="ico">' + ic('check', 'ok') + '</span><span class="nm wrap"><div class="act-t">Signed in' + (i.user ? ' as ' + esc(i.user) : '') + '</div><div class="act-d">Suggestions appear as you type. Accept with Alt+L.</div></span>'));
-      const r = el('div', 'cp-row');
-      const t = el('button', 'tbtn', i.enabled === false ? 'Turn suggestions on' : 'Turn suggestions off');
-      t.onclick = async () => { await AI('toggle', i.enabled === false); sigAcct = ''; ctx.draw(); };
-      const o = el('button', 'tbtn', 'Sign out');
+      const who = el('div', 'cp-who', '<span class="dot"></span><span>Signed in' + (i.user ? ' as <b>' + esc(i.user) + '</b>' : '') + '</span>');
+      const o = el('button', 'lnk', 'Sign out');
       o.onclick = async () => { await AI('signout'); sigAcct = ''; ctx.draw(); };
-      r.append(t, o);
-      acct.append(r);
+      who.append(o);
+      const on = i.enabled !== false;
+      const sw = el('div', 'cp-sw' + (on ? ' on' : ''), '<span>Inline suggestions</span><span class="sw"></span>');
+      sw.title = on ? 'Turn inline suggestions off' : 'Turn inline suggestions on';
+      sw.onclick = async () => { try { await AI('toggle', !on); } catch (e) { fail(e); } toast(on ? 'Inline suggestions off' : 'Inline suggestions on'); sigAcct = ''; ctx.draw(); };
+      acct.append(who, sw);
     } else if (s.phase === 'waiting') {
       acct.append(empty('1. Copy the code. 2. Open GitHub and paste it. 3. Approve. This page updates by itself.'));
       const code = el('div', 'cp-code', esc(s.code));
@@ -606,6 +676,12 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
     }
   };
 
+  const copy = async (t) => toast((await writeClip(t)) ? 'Copied' : 'Could not copy');
+  const insert = async (t) => { try { await call('nvim_put', [String(t).split('\n'), 'l', true, true]); toast('Inserted'); } catch (e) { fail(e); } };
+  const MD = { copy, insert };
+  const CHIPS = ['Explain this code', 'Find the bug in this code', 'Write a unit test', 'Make this code shorter'];
+  const autoGrow = () => { q.style.height = 'auto'; q.style.height = Math.min(q.scrollHeight, Math.round(window.innerHeight * 0.3)) + 'px'; };
+
   const drawChat = () => {
     const i = info;
     const chatBox = $q('.cp-chat');
@@ -616,41 +692,66 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
     if (key === sigMsgs) return;
     sigMsgs = key;
     msgs.innerHTML = '';
+    const list = c.messages || [];
     if (!i.chat_installed) {
       msgs.append(empty('Chat is not installed yet.'));
       msgs.append(installBtn('ai-chat', 'Copilot Chat'));
-    } else if (!(c.messages || []).length) msgs.append(empty('Ask about your code. The open file is not sent unless you paste it.'));
-    for (const m of c.messages || []) {
-      const d = el('div', 'cp-m ' + m.role, '');
-      d.textContent = m.text;
-      if (m.role === 'assistant') {
-        const cp = el('button', 'tbtn cp-mc', 'Copy');
-        cp.onclick = () => toast(copyText(m.text) ? 'Copied' : 'Could not copy');
-        d.append(cp);
-      }
-      msgs.append(d);
+    } else if (!list.length && c.phase !== 'thinking') {
+      const e = el('div', 'cp-empty', '<div class="big">' + ic('copilot') + '</div><h3>Ask Copilot</h3><div>Ask about code, errors or ideas. Turn on <b>+ Current file</b> to include the open file.</div>');
+      const chips = el('div', 'cp-chips');
+      for (const t of CHIPS) { const b = el('button', 'cp-chip', esc(t)); b.onclick = () => { q.value = t; q.focus(); autoGrow(); }; chips.append(b); }
+      e.append(chips);
+      msgs.append(e);
     }
-    if (c.phase === 'thinking') msgs.append(empty(ic('loading', 'modifier-spin') + ' Copilot is thinking…'));
-    if (c.phase === 'error') msgs.append(empty('<span class="bad">' + esc(c.error || 'Chat failed') + '</span>'));
+    for (const m of list) {
+      const turn = el('div', 'cp-turn ' + m.role);
+      if (m.role === 'user') {
+        if (m.file) turn.append(el('div', 'cp-file', esc(m.file)));
+        const b = el('div', 'cp-body'); b.textContent = m.text; turn.append(b);
+      } else {
+        turn.append(el('div', 'cp-head', '<span class="cp-av">' + ic('copilot') + '</span><span>GitHub Copilot</span>'));
+        turn.append(renderMd(m.text, MD));
+        const acts = el('div', 'cp-acts');
+        const cb = el('button', '', 'Copy'); cb.onclick = () => copy(m.text);
+        acts.append(cb); turn.append(acts);
+      }
+      msgs.append(turn);
+    }
+    if (c.phase === 'thinking') msgs.append(el('div', 'cp-think', ic('loading', 'modifier-spin') + ' Copilot is thinking…'));
+    if (c.phase === 'error') {
+      const e = el('div', 'cp-err'); e.textContent = c.error || 'Chat failed';
+      const cb = el('button', 'tbtn', 'Copy error'); cb.style.marginTop = '6px'; cb.style.display = 'block'; cb.onclick = () => copy(c.error || 'Chat failed');
+      e.append(cb); msgs.append(e);
+    }
     auth.innerHTML = '';
     if (c.auth && c.auth.code) {
       auth.append(empty('Chat needs its own GitHub sign-in. Copy the code and approve it on GitHub.'));
       const code = el('div', 'cp-code', esc(c.auth.code));
       code.onclick = () => toast(copyText(c.auth.code) ? 'Code copied' : 'Select the code');
       const g = el('button', 'tbtn', 'Open GitHub');
-      g.onclick = () => { copyText(c.auth.code); if (window.Native && window.Native.openUrl) window.Native.openUrl(c.auth.url); else window.open(c.auth.url, '_blank'); };
+      g.onclick = () => { copyText(c.auth.code); openUrl(c.auth.url); };
       auth.append(code, g);
     }
     msgs.scrollTop = msgs.scrollHeight;
   };
+
+  q.oninput = autoGrow;
+  ctxBtn.onclick = () => { useFile = !useFile; ctxBtn.classList.toggle('on', useFile); ctxBtn.textContent = useFile ? '\u2713 Current file' : '+ Current file'; };
 
   const doSend = async () => {
     const t = q.value.trim();
     if (!t || busy) return;
     busy = true;
     const hist = ((info && info.chat && info.chat.messages) || []).slice(-6).map((m) => (m.role === 'user' ? 'User: ' : 'Assistant: ') + m.text).join('\n');
-    q.value = '';
-    try { await AI('chat_ask', t, hist); } catch (e) { fail(e); }
+    let context = '', name = '';
+    if (useFile) {
+      try {
+        const r = await lua("local b = vim.api.nvim_get_current_buf(); return { vim.api.nvim_buf_get_name(b), table.concat(vim.api.nvim_buf_get_lines(b, 0, -1, false), '\\n') }");
+        if (r && r[1]) { name = baseName(r[0] || '') || 'untitled'; context = 'The user has this file open (' + name + '):\n```\n' + String(r[1]).slice(0, 20000) + '\n```'; }
+      } catch (e) { /* send without the file */ }
+    }
+    q.value = ''; autoGrow();
+    try { await AI('chat_ask', t, hist, context, name); } catch (e) { fail(e); }
     busy = false; sigMsgs = ''; ctx.draw();
   };
   send.onclick = doSend;

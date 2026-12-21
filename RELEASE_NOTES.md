@@ -1,3 +1,11 @@
+## What's new in 0.5.10
+
+- **Inline suggestions can be turned off and on.** The switch in the Copilot panel now works, for every file, and remembers your choice after a restart. Before, the button changed nothing visible and could not turn suggestions back on.
+- **Cleaner account area.** After signing in, your name shows as one small line with a small Sign out link, and inline suggestions are a simple switch. The chat gets the space.
+- **New chat design, like the one in VS Code.** Your questions appear in a rounded box and Copilot's answers as formatted text: headings, lists, bold, inline code and links. Code blocks have a title bar with **Copy** and **Insert** (puts the code at the cursor in the open file). The input is a rounded box that grows as you type, with a round send button. There are starter ideas on an empty chat, a New chat button, and a **+ Current file** switch that sends the open file along with your question.
+- **Chat works.** The chat was started without its model setup being kept, and its errors were hidden, so it only ever said "No reply". Chat is now set up properly and its real error (for example a missing model or a sign-in problem) is shown with a Copy error button. Chat also checks that curl is installed, because it needs it.
+- **Reads existing sign-in correctly.** Fixed another place that read Copilot's sign-in status wrongly.
+
 ## What's new in 0.5.9
 
 - **Copilot sign-in works.** Two bugs stopped it. (1) On Termux, Node reports its platform as "android", and the Copilot server then looked for a file-watcher module that does not exist for Android and quit immediately with exit code 1 ("Client copilot quit with exit code 1"). The app now gives the server a stand-in for that module, only on Android, so the server starts. (2) The sign-in code read Copilot's answer incorrectly, so it always reported "GitHub did not return a sign-in code" even when the connection was fine. Both are fixed: the code now appears with Copy code and Open GitHub buttons.
