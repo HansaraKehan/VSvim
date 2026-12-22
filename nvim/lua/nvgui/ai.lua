@@ -512,8 +512,21 @@ function M.ensure_chat()
   local ok, chat = pcall(require, 'CopilotChat')
   if not ok then return nil, tostring(chat) end
   if M._chat_ready then return chat end
-  -- Termux has no /tmp, so the standard temporary file name fails and every chat request with it. Use Neovim's own.
+  -- Termux has no /tmp. Lua's standard temporary file name and plenary's curl header file both use it, so every
+  -- chat request failed with "Failed to open /tmp/plenary_curl_...". Point both at a folder that exists.
   os.tmpname = function() return vim.fn.tempname() end
+  do
+    local function usable(d) return type(d) == 'string' and d ~= '' and uv.fs_stat(d) ~= nil and uv.fs_access(d, 'W') end
+    if not usable(vim.env.XDG_RUNTIME_DIR) then
+      local pick
+      for _, d in ipairs({ vim.env.TMPDIR, '/tmp' }) do if usable(d) then pick = d; break end end
+      if not pick then
+        pick = (uv.os_homedir() or '') .. '/.nvgui/tmp'
+        vim.fn.mkdir(pick, 'p')
+      end
+      vim.env.XDG_RUNTIME_DIR = pick
+    end
+  end
   local ok2, err = pcall(chat.setup, { log_level = 'warn', log_path = CHAT_LOG, debug = false })
   if not ok2 then return nil, tostring(err) end
   pcall(function()

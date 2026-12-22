@@ -1,3 +1,7 @@
+## What's new in 0.5.13
+
+- **Chat no longer fails with "Failed to open /tmp/plenary_curl_...headers".** The curl helper that Copilot Chat uses saves each reply's headers in `/tmp` (or `$XDG_RUNTIME_DIR`). Termux has neither, so every chat request failed once sign-in was done. The app now points it at a folder that exists and can be written to (Termux's temporary folder, or `~/.nvgui/tmp` as a last resort).
+
 ## What's new in 0.5.12
 
 - **Chat sign-in fixed ("attempt to index local 'res'").** The newer Copilot server keeps its login in its own database instead of the old `~/.config/github-copilot/apps.json` file that Copilot Chat reads, so chat found no login and tried to sign in by itself, and that step failed with no message. The chat now asks for its own GitHub code the first time (same Copilot app and account), shows it with Copy and Open GitHub buttons, saves the login, and then answers your question by itself. This is done with curl, so a network problem is shown in words instead of an empty error.
