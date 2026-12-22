@@ -514,17 +514,22 @@ function M.ensure_chat()
   if M._chat_ready then return chat end
   -- Termux has no /tmp. Lua's standard temporary file name and plenary's curl header file both use it, so every
   -- chat request failed with "Failed to open /tmp/plenary_curl_...". Point both at a folder that exists.
-  os.tmpname = function() return vim.fn.tempname() end
+  -- (Only plain Lua and libuv here: vim.fn functions may not be called from a curl callback.)
   do
     local function usable(d) return type(d) == 'string' and d ~= '' and uv.fs_stat(d) ~= nil and uv.fs_access(d, 'W') end
-    if not usable(vim.env.XDG_RUNTIME_DIR) then
-      local pick
-      for _, d in ipairs({ vim.env.TMPDIR, '/tmp' }) do if usable(d) then pick = d; break end end
-      if not pick then
-        pick = (uv.os_homedir() or '') .. '/.nvgui/tmp'
-        vim.fn.mkdir(pick, 'p')
+    local dir = vim.env.XDG_RUNTIME_DIR
+    if not usable(dir) then
+      dir = nil
+      for _, d in ipairs({ vim.env.TMPDIR, '/tmp' }) do if usable(d) then dir = d; break end end
+      if not dir then
+        dir = (uv.os_homedir() or '') .. '/.nvgui/tmp'
+        vim.fn.mkdir(dir, 'p')
       end
-      vim.env.XDG_RUNTIME_DIR = pick
+      vim.env.XDG_RUNTIME_DIR = dir
+    end
+    math.randomseed(os.time() + math.floor(uv.hrtime() % 100000))
+    os.tmpname = function()
+      return string.format('%s/nvgui_%d_%d', dir, math.floor(uv.hrtime() % 1000000000), math.random(0, 16777215))
     end
   end
   local ok2, err = pcall(chat.setup, { log_level = 'warn', log_path = CHAT_LOG, debug = false })

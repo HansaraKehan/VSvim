@@ -1,3 +1,7 @@
+## What's new in 0.5.14
+
+- **Chat reply no longer crashes with "tempname must not be called in a fast event context".** The temporary-file fix in 0.5.13 used a Neovim function that is not allowed inside curl's background callback, so the reply failed at the last step. It now uses plain Lua and the system timer only, which is allowed there. Checked with a real JSON request through Copilot Chat's curl helper in a Termux-like setup with no `/tmp`.
+
 ## What's new in 0.5.13
 
 - **Chat no longer fails with "Failed to open /tmp/plenary_curl_...headers".** The curl helper that Copilot Chat uses saves each reply's headers in `/tmp` (or `$XDG_RUNTIME_DIR`). Termux has neither, so every chat request failed once sign-in was done. The app now points it at a folder that exists and can be written to (Termux's temporary folder, or `~/.nvgui/tmp` as a last resort).
