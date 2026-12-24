@@ -15,6 +15,7 @@ function capture(cmd, args, cwd, timeout) {
   });
 }
 const tools = require('./tools');
+const panels = require('./panels');
 
 function json(res, code, obj) {
   res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -254,6 +255,8 @@ function createApi(root, hooks) {
         else return json(res, 404, { error: 'unknown git action' });
         return json(res, 200, { ok: true });
       }
+      const extra = await panels.handle(req.method, p, u, root, () => readBody(req));
+      if (extra !== undefined) return json(res, 200, extra);
       return json(res, 404, { error: 'not found' });
     } catch (e) {
       return json(res, 400, { error: e.message });

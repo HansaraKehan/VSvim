@@ -43,6 +43,7 @@ export const MENUS = [
     ] }, S,
     i('Explorer', 'workbench.view.explorer'), i('Search', 'workbench.view.search'), i('Source Control', 'workbench.view.scm'),
     i('Run', 'workbench.view.debug'), i('Extensions', 'workbench.view.extensions'), i('Copilot', 'workbench.view.copilot'), S,
+    i('Preview', 'workbench.view.preview'), i('Data', 'workbench.view.table'), i('API', 'workbench.view.rest'), i('Git Graph', 'workbench.view.graph'), S,
     i('Problems', 'workbench.actions.view.problems'), i('Output', 'workbench.action.output.toggleOutput'),
     i('Debug Console', 'workbench.debug.action.toggleRepl'), i('Terminal', 'workbench.action.terminal.toggleTerminal'), S,
     i('Word Wrap', 'editor.action.toggleWordWrap'), i('Line Numbers', 'editor.action.toggleLineNumbers'),

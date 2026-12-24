@@ -5,6 +5,7 @@ export const DOCKS = ['left', 'right', 'top', 'bottom'];
 export const VIEW_KIND = {
   explorer: 'side', search: 'side', scm: 'side', debug: 'side', extensions: 'side', copilot: 'side', commands: 'side',
   problems: 'panel', output: 'panel', 'debug-console': 'panel', terminal: 'panel',
+  preview: 'panel', table: 'panel', rest: 'panel', graph: 'panel',
 };
 export const kindOf = (dock) => (dock === 'left' || dock === 'right' ? 'side' : 'panel');
 const clone = (L) => JSON.parse(JSON.stringify(L));
@@ -19,7 +20,7 @@ export function defaultLayout(narrow) {
     },
     pins: {
       side: ['explorer', 'search', 'scm', 'debug', 'extensions', 'copilot', 'commands'],
-      panel: ['problems', 'output', 'debug-console', 'terminal'],
+      panel: ['problems', 'output', 'debug-console', 'terminal', 'preview', 'table', 'rest', 'graph'],
     },
     maximized: null,
   });
@@ -49,6 +50,10 @@ export function normalize(input, known) {
   if ((L.v | 0) < 2) {
     L.v = 2;
     if (ok('copilot') && !L.pins.side.includes('copilot')) { const at = L.pins.side.indexOf('commands'); L.pins.side.splice(at < 0 ? L.pins.side.length : at, 0, 'copilot'); }
+  }
+  if (L.v < 3) { // layouts saved before these panels existed
+    L.v = 3;
+    for (const v of ['preview', 'table', 'rest', 'graph']) if (ok(v) && !L.pins.panel.includes(v)) L.pins.panel.push(v);
   }
   if (L.maximized && !(L.docks[L.maximized] && L.docks[L.maximized].visible)) L.maximized = null;
   return L;

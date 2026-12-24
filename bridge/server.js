@@ -22,12 +22,21 @@ const ICONS = path.join(__dirname, 'node_modules', '@vscode', 'codicons', 'dist'
 // The app starts the bridge with its own token and project folder; started by hand it uses the folder you are in.
 let ROOT = process.env.NVGUI_ROOT && fs.existsSync(process.env.NVGUI_ROOT) ? process.env.NVGUI_ROOT : process.cwd();
 const term = require('./term');
+const panels = require('./panels');
 const NM = path.join(__dirname, 'node_modules');
 const XTERM = {
   '/xterm/xterm.js': path.join(NM, '@xterm', 'xterm', 'lib', 'xterm.js'),
   '/xterm/xterm.css': path.join(NM, '@xterm', 'xterm', 'css', 'xterm.css'),
   '/xterm/addon-fit.js': path.join(NM, '@xterm', 'addon-fit', 'lib', 'addon-fit.js'),
 };
+// Libraries for the Preview panel. It runs in a sandboxed frame, so these need the cross-origin header.
+const LIB = {
+  '/lib/marked.js': path.join(NM, 'marked', 'marked.min.js'),
+  '/lib/mermaid.js': path.join(NM, 'mermaid', 'dist', 'mermaid.min.js'),
+  '/lib/katex.js': path.join(NM, 'katex', 'dist', 'katex.min.js'),
+  '/lib/katex.css': path.join(NM, 'katex', 'dist', 'katex.min.css'),
+};
+const KATEX_FONTS = path.join(NM, 'katex', 'dist', 'fonts');
 // Stops the bridge after a period without any editor or terminal connection (0 = never).
 let idleMin = Number(process.env.NVGUI_IDLE_MINUTES || 0);
 let conns = 0, lastSeen = Date.now();
@@ -90,6 +99,7 @@ function connectNvim(cb, tries) {
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.ttf': 'font/ttf', '.woff2': 'font/woff2',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
 };
 
 function serve(base, rel, res) {
@@ -111,6 +121,17 @@ const server = http.createServer((req, res) => {
     return api(req, res, u);
   }
   if (p.startsWith('/codicon/')) return serve(ICONS, p.slice('/codicon/'.length), res);
+  if (LIB[p] || p.startsWith('/lib/fonts/')) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    return LIB[p] ? serve(path.dirname(LIB[p]), path.basename(LIB[p]), res) : serve(KATEX_FONTS, p.slice('/lib/fonts/'.length), res);
+  }
+  if (p.startsWith('/preview/')) {
+    const file = panels.previewFile(ROOT, p);
+    if (!file) { res.writeHead(404); return res.end('not found'); }
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Content-Security-Policy', 'sandbox allow-scripts');
+    return serve(path.dirname(file), path.basename(file), res);
+  }
   if (XTERM[p]) return serve(path.dirname(XTERM[p]), path.basename(XTERM[p]), res);
   serve(WEB, p === '/' ? 'index.html' : p.slice(1), res);
 });

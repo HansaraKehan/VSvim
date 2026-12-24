@@ -263,6 +263,10 @@ end
 
 local refresh_models_hook = function() end
 function M.info()
+  if not M._restored then
+    M._restored = true
+    if #M.state.chat.messages == 0 then local l = M.chats_list()[1]; if l then M.chat_open(l.id) end end
+  end
   check_chat_error_hook()
   if M.state.user and installed('CopilotChat.nvim') and M._chat_ready then pcall(refresh_models_hook) end
   local r = {
@@ -544,6 +548,25 @@ function M.ensure_chat()
     }, true)
     plog.level = 'warn'
   end)
+  -- Copilot Chat does not pass the streamed text on in headless mode, so listen in on the client.
+  local okc, cl = pcall(require, 'CopilotChat.client')
+  if okc and cl and not cl._nvgui_stream then
+    cl._nvgui_stream = true
+    local orig = cl.ask
+    cl.ask = function(self, opts)
+      local prev = opts and opts.on_progress
+      if opts then
+        opts.on_progress = function(msg)
+          if M._stream and type(msg) == 'table' then
+            local text = msg.content or ''
+            vim.schedule(function() pcall(M._stream, text) end)
+          end
+          if prev then prev(msg) end
+        end
+      end
+      return orig(self, opts)
+    end
+  end
   M._chat_ready = true
   return chat
 end
@@ -646,6 +669,106 @@ function M.chat_set_model(id)
   return true
 end
 
+-- ---- Saved conversations: one small file per chat in ~/.nvgui/chats. Copilot Chat has no list of chats we can use
+-- here, so the app keeps its own.
+local function chats_dir() return (uv.os_homedir() or '') .. '/.nvgui/chats' end
+local function safe_id(id) return type(id) == 'string' and id:match('^[%w_%-]+$') ~= nil end
+local function chat_path(id) return chats_dir() .. '/' .. id .. '.json' end
+
+local function new_chat()
+  return { id = os.date('%Y%m%d%H%M%S') .. '-' .. math.random(100, 999), phase = 'idle', messages = {} }
+end
+M.state.chat = new_chat()
+
+local function title_from(messages)
+  for _, m in ipairs(messages or {}) do
+    if m.role == 'user' and m.text then
+      local t = m.text:gsub('%s+', ' '):gsub('^ ', '')
+      return (#t > 48) and (t:sub(1, 45) .. '...') or t
+    end
+  end
+  return 'New chat'
+end
+
+local function chat_save(c)
+  if not c or not safe_id(c.id) or #(c.messages or {}) == 0 then return end
+  c.title = c.title or title_from(c.messages)
+  c.updated = os.time()
+  pcall(function()
+    vim.fn.mkdir(chats_dir(), 'p')
+    local f = assert(io.open(chat_path(c.id), 'w'))
+    f:write(vim.json.encode({ id = c.id, title = c.title, updated = c.updated, messages = c.messages }))
+    f:close()
+  end)
+end
+
+local function read_json_file(path)
+  local f = io.open(path, 'r')
+  if not f then return nil end
+  local txt = f:read('*a'); f:close()
+  local ok, d = pcall(vim.json.decode, txt)
+  return ok and type(d) == 'table' and d or nil
+end
+
+local function chat_read(id)
+  if not safe_id(id) then return nil end
+  return read_json_file(chat_path(id))
+end
+
+function M.chats_list()
+  local out = {}
+  local h = uv.fs_scandir(chats_dir())
+  while h do
+    local name = uv.fs_scandir_next(h)
+    if not name then break end
+    if name:match('%.json$') then
+      local d = chat_read(name:gsub('%.json$', ''))
+      if d and d.id then out[#out + 1] = { id = d.id, title = d.title or title_from(d.messages), updated = d.updated or 0, count = #(d.messages or {}) } end
+    end
+  end
+  table.sort(out, function(a, b) return a.updated > b.updated end)
+  while #out > 60 do table.remove(out) end
+  return out
+end
+
+function M.chat_new()
+  chat_save(M.state.chat)
+  M.state.chat = new_chat()
+  return true
+end
+
+function M.chat_open(id)
+  local d = chat_read(id)
+  if not d then return false end
+  chat_save(M.state.chat)
+  M.state.chat = { id = d.id, title = d.title, messages = d.messages or {}, phase = 'idle' }
+  return true
+end
+
+function M.chat_rename(id, title)
+  if type(title) ~= 'string' or vim.trim(title) == '' then return false end
+  title = vim.trim(title):sub(1, 80)
+  if M.state.chat.id == id then M.state.chat.title = title; chat_save(M.state.chat); return true end
+  local d = chat_read(id)
+  if not d then return false end
+  d.title = title
+  pcall(function() local f = assert(io.open(chat_path(id), 'w')); f:write(vim.json.encode(d)); f:close() end)
+  return true
+end
+
+function M.chat_delete(id)
+  if not safe_id(id) then return false end
+  os.remove(chat_path(id))
+  if M.state.chat.id == id then M.state.chat = new_chat() end
+  return true
+end
+
+function M.chat_delete_all()
+  for _, c in ipairs(M.chats_list()) do os.remove(chat_path(c.id)) end
+  M.state.chat = new_chat()
+  return true
+end
+
 -- ---- Chat sign-in. The newer Copilot server keeps its login in its own database, not in
 -- ~/.config/github-copilot/apps.json where Copilot Chat looks for it. So chat gets its own GitHub code
 -- (same Copilot app, same account), done here with curl so that any network error is shown, and the token is
@@ -718,7 +841,7 @@ local function chat_login(c, on_done, on_fail)
     local interval = (tonumber(d.interval) or 5) + 1
     local deadline = os.time() + (tonumber(d.expires_in) or 900)
     local function poll()
-      if M.state.chat ~= c then M._chat_login = false; return end  -- the chat was cleared meanwhile
+      if M.state.chat ~= c or c.phase ~= 'thinking' then M._chat_login = false; c.auth = nil; return end  -- cleared or stopped meanwhile
       if os.time() > deadline then
         M._chat_login, c.auth = false, nil
         return on_fail('The chat sign-in code expired. Ask again.')
@@ -765,7 +888,9 @@ function M.chat_ask(prompt, history, context, ctxname)
   if c.phase == 'thinking' then return c end
   c.messages = c.messages or {}
   table.insert(c.messages, { role = 'user', text = prompt, file = (type(ctxname) == 'string' and ctxname ~= '') and ctxname or nil })
-  c.phase, c.error, c.auth, c.log_pos = 'thinking', nil, nil, chat_log_size()
+  c.phase, c.error, c.auth, c.log_pos, c.stream = 'thinking', nil, nil, chat_log_size(), ''
+  c.asked_at = os.time()
+  chat_save(c)
   local full = prompt
   if type(history) == 'string' and history ~= '' then full = history .. '\n\nUser: ' .. prompt end
   if type(context) == 'string' and context ~= '' then full = context .. '\n\n' .. full end
@@ -773,7 +898,9 @@ function M.chat_ask(prompt, history, context, ctxname)
   local function fail(msg) vim.schedule(function() if M.state.chat == c then c.phase, c.error, c.auth = 'error', msg, nil end end) end
 
   local function go()
-    c.asked_at = os.time()
+    M._stream = function(text)
+      if M.state.chat == c and c.phase == 'thinking' and text ~= '' then c.stream = (c.stream or '') .. text end
+    end
     local client = chat_client()
     require('plenary.async').run(function()
       local models = load_models(client)
@@ -792,9 +919,12 @@ function M.chat_ask(prompt, history, context, ctxname)
           headless = true,
           model = model,
           callback = function(response)
+            if c.phase ~= 'thinking' then return end  -- stopped meanwhile
             local text = type(response) == 'table' and (response.content or response.message) or tostring(response or '')
+            if (text == nil or text == '') and (c.stream or '') ~= '' then text = c.stream end
             table.insert(c.messages, { role = 'assistant', text = text or '' })
-            c.phase, c.auth = 'idle', nil
+            c.phase, c.auth, c.stream = 'idle', nil, nil
+            chat_save(c)
           end,
         })
         if not ok2 then c.phase, c.error = 'error', tostring(err) end
@@ -813,6 +943,20 @@ function M.chat_ask(prompt, history, context, ctxname)
   return c
 end
 
-function M.chat_clear() M.state.chat = { phase = 'idle', messages = {} }; return true end
+-- Starting a new chat keeps the old one in the history.
+function M.chat_clear() return M.chat_new() end
+
+-- Stops the answer that is being written. Whatever has arrived so far is kept.
+function M.chat_stop()
+  local c = M.state.chat
+  pcall(function() require('CopilotChat').stop() end)
+  if c.phase == 'thinking' then
+    local partial = c.stream or ''
+    if partial ~= '' then table.insert(c.messages, { role = 'assistant', text = partial .. '\n\n_(stopped)_' }) end
+    c.phase, c.stream, c.auth = 'idle', nil, nil
+    chat_save(c)
+  end
+  return true
+end
 
 return M

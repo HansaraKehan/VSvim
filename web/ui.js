@@ -9,6 +9,7 @@ import { ACTIONS } from './actions.js';
 import { createHandlers, runInPanel } from './handlers.js';
 import { createWorkbench } from './workbench.js';
 import { VIEWS, refreshGit } from './views.js';
+import { PANELS } from './panels.js';
 import { THEMES, applyTheme, syntaxColors, previewColors, SYNTAX_LABELS } from './themes.js';
 import { nvimOptions, gridOptions, menuBarMode, sideDocks, nvimTheme } from './apply.js';
 import { tabsFrom, baseName, fuzzy, prettyKey, languageName, crumbs } from './logic.js';
@@ -18,7 +19,7 @@ import { runSpec, execHooks, GOTO_LUA } from './exec.js';
 import { createOverview } from './overview.js';
 import { attachTabDrag, tabDragJustEnded } from './tabdrag.js';
 
-const VERSION = '0.5.14';
+const VERSION = '0.5.15';
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } },

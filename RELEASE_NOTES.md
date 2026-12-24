@@ -1,3 +1,20 @@
+## What's new in 0.5.16
+
+- **Copying from the terminal works.** Press and hold the terminal (or tap **Copy text**) to get its text with Android's normal selection handles, then use **Copy selected**, **Copy all** or the system Copy menu. There is also a **Paste** button, and Ctrl+Shift+C / Ctrl+Shift+V on a keyboard. The buttons now sit in their own bar inside the terminal, where a narrow screen cannot push them out of view.
+- **Preview panel.** Live preview of Markdown (tables, math, Mermaid diagrams), Mermaid files, HTML and SVG. Scripts in HTML files run only when you tick "run scripts".
+- **Data panel.** CSV and TSV files and SQLite databases as a spreadsheet: tap a header to sort, drag its edge to resize, filter by text or from a list, and double tap a cell to edit.
+- **API panel.** A form for HTTP requests with bearer, basic and API key auth, and a collapsible JSON view of the reply.
+- **Git Graph panel.** A commit graph with branches; tap a commit to see changes, check it out, branch from it, or start an interactive rebase and drag commits to reorder, squash or drop them.
+
+Find the new panels in the **View** menu or the bottom panel's tabs. The first start after updating downloads new packages, so it takes longer.
+
+## What's new in 0.5.15
+
+- **Replies appear as they are written.** The text of Copilot's answer now streams in live, with a blinking cursor, instead of arriving all at once. Code blocks and formatting build up as it goes.
+- **A proper waiting animation.** Until the first words arrive you see Copilot's avatar, three bouncing dots, a shimmering placeholder where the answer will be, a label that changes with the wait (Thinking, Working on it, Still working...) and a running timer.
+- **Stop button.** Stop ends an answer that is taking too long and keeps whatever was already written.
+- **Chat management.** Every chat is saved on the phone (`~/.nvgui/chats`) and the last one reopens when you come back. The panel has a **History** menu to switch between chats (with how long ago each was used), rename the current chat, delete it, or delete all chats, and **New chat** keeps the old one in the history. Chats are named from your first question.
+
 ## What's new in 0.5.14
 
 - **Chat reply no longer crashes with "tempname must not be called in a fast event context".** The temporary-file fix in 0.5.13 used a Neovim function that is not allowed inside curl's background callback, so the reply failed at the last step. It now uses plain Lua and the system timer only, which is allowed there. Checked with a real JSON request through Copilot Chat's curl helper in a Termux-like setup with no `/tmp`.

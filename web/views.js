@@ -325,55 +325,71 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
   let current = -1, counter = 0;
   const strip = el('span', 'tstrip');
   ctx.tools.append(strip, btn('add', 'New Terminal', () => addSession()), btn('trash', 'Kill Terminal', () => kill(current)));
-  // Copying: the terminal cannot be selected with a long press, so there are three buttons.
-  // Select = drag a finger over the text, Copy = copy the selection, Copy all = everything in the terminal.
-  let selecting = false;
-  const chip = (label, title, fn) => { const b = el('button', 'tchip', label); b.title = title; b.onclick = fn; return b; };
-  const selBtn = chip('Select', 'Turn on text selection: drag a finger over the text', () => {
-    selecting = !selecting;
-    selBtn.classList.toggle('on', selecting);
-    toast(selecting ? 'Drag over the text to select it, then press Copy' : 'Selection off, the terminal scrolls again');
-  });
-  const copyBtn = chip('Copy', 'Copy the selected text', async () => {
+  // Copying: xterm draws its own text, which Android cannot select. "Copy text" (or press and hold) puts the
+  // terminal's text in a plain view where the normal selection handles and Copy menu work.
+  const bar = el('div', 'xbar termbar'), holder = el('div', 'tholder');
+  ctx.el.classList.add('termroot');
+  ctx.el.append(bar, holder);
+  const chip = (label, title, fn) => { const b = el('button', 'tbtn', label); b.title = title; b.onclick = fn; return b; };
+  const allText = (term) => {
+    const buf = term.buffer.active;
+    let text = '';
+    for (let i = 0; i < buf.length; i++) {
+      const l = buf.getLine(i);
+      if (!l) continue;
+      const next = buf.getLine(i + 1);
+      text += l.translateToString(!(next && next.isWrapped)) + (next && next.isWrapped ? '' : '\n');
+    }
+    return text.replace(/\s+$/, '');
+  };
+  const copyOut = async (t) => toast(!t ? 'Nothing to copy' : (await writeClip(t)) ? 'Copied' : 'Could not copy');
+  function copyView() {
     const s = sessions[current];
-    const t = s ? s.term.getSelection() : '';
-    if (!t) { toast('Nothing selected. Press Select, drag over the text, then press Copy.'); return; }
-    toast((await writeClip(t)) ? 'Copied' : 'Could not copy');
-  });
-  const allBtn = chip('Copy all', 'Copy everything in this terminal', async () => {
+    if (!s || holder.querySelector('.termsel')) return;
+    s.term.blur();
+    const box = el('div', 'termsel'), head = el('div', 'xbar'), pre = el('pre', 'xsel');
+    pre.textContent = allText(s.term);
+    let picked = '';
+    const selected = () => { const g = window.getSelection(); return g && g.rangeCount && pre.contains(g.anchorNode) ? String(g) : ''; };
+    const one = chip('Copy selected', 'Copy the highlighted text', () => copyOut(picked || selected()));
+    // Read the selection before the tap on the button can clear it.
+    one.onpointerdown = (e) => { picked = selected(); e.preventDefault(); };
+    head.append(el('span', 'xnote', 'Press and hold to select'), one, chip('Copy all', 'Copy everything', () => copyOut(pre.textContent)), chip('Done', 'Back to the terminal', () => { box.remove(); s.term.focus(); }));
+    box.append(head, pre);
+    holder.append(box);
+    pre.scrollTop = pre.scrollHeight;
+  }
+  const paste = async () => {
     const s = sessions[current];
     if (!s) return;
-    const buf = s.term.buffer.active;
-    const lines = [];
-    for (let i = 0; i < buf.length; i++) { const l = buf.getLine(i); lines.push(l ? l.translateToString(true) : ''); }
-    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-    toast((await writeClip(lines.join('\n'))) ? 'Copied ' + lines.length + ' lines' : 'Could not copy');
-  });
-  ctx.tools.append(selBtn, copyBtn, allBtn);
-  // Finger selection: while Select is on, a drag selects the cells between where it started and where it is now.
+    let t = null;
+    try { t = window.Native && window.Native.getClipboard ? String(window.Native.getClipboard() || '') : await navigator.clipboard.readText(); } catch (e) { t = null; }
+    if (t === null) t = await dialog({ title: 'Paste', text: 'Paste your text here.', input: true, ok: 'Paste' });
+    if (t) s.term.paste(t);
+    s.term.focus();
+  };
+  bar.append(chip('Copy text', 'Select and copy text from the terminal', copyView), chip('Paste', 'Paste the clipboard', paste));
   function attachSelect(s) {
-    let from = null;
-    const cell = (t) => {
-      const scr = s.box.querySelector('.xterm-screen');
-      if (!scr) return null;
-      const r = scr.getBoundingClientRect();
-      const col = Math.min(s.term.cols - 1, Math.max(0, Math.floor((t.clientX - r.left) / (r.width / s.term.cols))));
-      const row = Math.min(s.term.rows - 1, Math.max(0, Math.floor((t.clientY - r.top) / (r.height / s.term.rows))));
-      return { col, row: row + s.term.buffer.active.viewportY };
-    };
-    const upd = (e) => {
-      if (!selecting || !from) return;
-      const to = cell(e.touches[0]);
-      if (!to) return;
-      const cols = s.term.cols;
-      const p0 = from.row * cols + from.col, p1 = to.row * cols + to.col;
-      const lo = Math.min(p0, p1), hi = Math.max(p0, p1);
-      s.term.select(lo % cols, Math.floor(lo / cols), hi - lo + 1);
-      e.preventDefault();
-    };
-    s.box.addEventListener('touchstart', (e) => { if (!selecting) return; from = cell(e.touches[0]); s.term.clearSelection(); e.preventDefault(); }, { capture: true, passive: false });
-    s.box.addEventListener('touchmove', upd, { capture: true, passive: false });
-    s.box.addEventListener('touchend', () => { from = null; }, { capture: true });
+    let timer = 0, x = 0, y = 0;
+    const stop = () => clearTimeout(timer);
+    s.box.addEventListener('touchstart', (e) => {
+      stop();
+      if (e.touches.length !== 1) return;
+      x = e.touches[0].clientX; y = e.touches[0].clientY;
+      timer = setTimeout(copyView, 550);
+    }, { capture: true, passive: true });
+    s.box.addEventListener('touchmove', (e) => { if (Math.hypot(e.touches[0].clientX - x, e.touches[0].clientY - y) > 10) stop(); }, { capture: true, passive: true });
+    s.box.addEventListener('touchend', stop, { capture: true });
+    s.box.addEventListener('touchcancel', stop, { capture: true });
+    // Right click: copy the mouse selection if there is one.
+    s.box.addEventListener('contextmenu', (e) => { e.preventDefault(); stop(); if (s.term.hasSelection()) copyOut(s.term.getSelection()); else copyView(); }, true);
+    // Keyboard: Ctrl+Shift+C / Ctrl+Shift+V (plain Ctrl+C still interrupts).
+    s.term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown' || !e.ctrlKey || !e.shiftKey) return true;
+      if (e.code === 'KeyC') { e.preventDefault(); copyOut(s.term.getSelection() || allText(s.term)); return false; }
+      if (e.code === 'KeyV') { e.preventDefault(); paste(); return false; }
+      return true;
+    });
   }
   const termTheme = () => {
     const cs = getComputedStyle(document.documentElement);
@@ -401,6 +417,7 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
   }
   function show(i) {
     current = i;
+    holder.querySelectorAll('.termsel').forEach((n) => n.remove());
     sessions.forEach((s, j) => { s.box.style.display = j === i ? '' : 'none'; });
     renderStrip();
     fit();
@@ -413,9 +430,9 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
     if (s.ws && s.ws.readyState === 1) s.ws.send(JSON.stringify({ t: 'r', c: s.term.cols, r: s.term.rows }));
   }
   function addSession() {
-    if (typeof Terminal === 'undefined') { ctx.el.innerHTML = ''; ctx.el.append(empty('The terminal needs the bridge with its terminal packages. Run <b>npm install --omit=dev</b> in the bridge folder and restart it.')); return; }
+    if (typeof Terminal === 'undefined') { holder.innerHTML = ''; holder.append(empty('The terminal needs the bridge with its terminal packages. Run <b>npm install --omit=dev</b> in the bridge folder and restart it.')); return; }
     const box = el('div', 'tbox');
-    ctx.el.append(box);
+    holder.append(box);
     const term = new Terminal(opts());
     const fitAddon = new FitAddon.FitAddon();
     term.loadAddon(fitAddon);
@@ -437,6 +454,7 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
     try { s.ws.close(); } catch (e) { /* closed */ }
     s.term.dispose();
     s.box.remove();
+    holder.querySelectorAll('.termsel').forEach((n) => n.remove());
     sessions.splice(i, 1);
     if (sessions.length) show(Math.max(0, i - 1)); else { current = -1; renderStrip(); }
   }
@@ -543,7 +561,7 @@ function renderMd(text, handlers) {
 registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', create(ctx) {
   ctx.poll = 1500;
   const SEND_ICON = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span style="flex:1"></span><button class="tbtn cp-clear" title="Start a new chat">New chat</button></div>' +
+  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span class="cp-ctitle"></span><button class="tbtn cp-hist" title="Saved chats">History</button><button class="tbtn cp-clear" title="Start a new chat">New chat</button></div>' +
     '<div class="cp-msgs"></div><div class="cp-auth"></div><div class="cp-inbox"><textarea class="cp-q" rows="1" placeholder="Ask Copilot" autocapitalize="sentences"></textarea>' +
     '<div class="cp-inbar"><button class="cp-ctx" title="Send the open file along with your question">+ Current file</button><button class="cp-ctx cp-model" title="Choose the model that answers">Model \u25be</button><button class="cp-send" title="Send">' + SEND_ICON + '</button></div></div></div></div>';
   const $q = (s) => ctx.el.querySelector(s);
@@ -682,6 +700,23 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
   const CHIPS = ['Explain this code', 'Find the bug in this code', 'Write a unit test', 'Make this code shorter'];
   const autoGrow = () => { q.style.height = 'auto'; q.style.height = Math.min(q.scrollHeight, Math.round(window.innerHeight * 0.3)) + 'px'; };
 
+  let streamBody = null, fast = null;
+  const startFast = () => {
+    if (fast) return;
+    fast = setInterval(async () => {
+      if (!ctx.el.isConnected) { clearInterval(fast); fast = null; return; }
+      try { info = await AI('info'); drawChat(); } catch (e) { /* try again on the next tick */ }
+    }, 350);
+  };
+  const stopFast = () => { if (fast) { clearInterval(fast); fast = null; } };
+  const near = () => msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 90;
+  const label = (c) => {
+    const secs = Math.max(0, Math.round(Date.now() / 1000 - (c.asked_at || Date.now() / 1000)));
+    const t = c.stream ? 'Writing' : secs < 4 ? 'Thinking' : secs < 15 ? 'Working on it' : 'Still working, long answers take a little longer';
+    return { secs, t };
+  };
+  const copilotHead = () => el('div', 'cp-head', '<span class="cp-av">' + ic('copilot') + '</span><span>GitHub Copilot</span>');
+
   const drawChat = () => {
     const i = info;
     const chatBox = $q('.cp-chat');
@@ -689,15 +724,34 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
     if (!i || !i.installed) return;
     const c = i.chat || { messages: [], phase: 'idle' };
     modelBtn.textContent = (i.chat_model || 'Model') + ' \u25be';
-    const key = JSON.stringify([c, i.chat_installed]);
-    if (key === sigMsgs) return;
+    $q('.cp-ctitle').textContent = c.title || '';
+    const thinking = c.phase === 'thinking';
+    if (thinking) startFast(); else stopFast();
+    if (thinking) {
+      const l = label(c);
+      const lt = msgs.querySelector('.cp-tlabel'); if (lt) lt.textContent = l.t;
+      const le = msgs.querySelector('.cp-elapsed'); if (le) le.textContent = l.secs + ' s';
+    }
+    const key = JSON.stringify([{ ...c, stream: c.stream ? 1 : 0 }, i.chat_installed]);
+    if (key === sigMsgs) {
+      // Same layout: only the text that is being written changed.
+      if (thinking && c.stream && streamBody) {
+        const stick = near();
+        const nb = renderMd(c.stream, MD);
+        nb.append(el('span', 'cp-cur'));
+        streamBody.replaceWith(nb); streamBody = nb;
+        if (stick) msgs.scrollTop = msgs.scrollHeight;
+      }
+      return;
+    }
     sigMsgs = key;
+    streamBody = null;
     msgs.innerHTML = '';
     const list = c.messages || [];
     if (!i.chat_installed) {
       msgs.append(empty('Chat is not installed yet.'));
       msgs.append(installBtn('ai-chat', 'Copilot Chat'));
-    } else if (!list.length && c.phase !== 'thinking') {
+    } else if (!list.length && !thinking) {
       const e = el('div', 'cp-empty', '<div class="big">' + ic('copilot') + '</div><h3>Ask Copilot</h3><div>Ask about code, errors or ideas. Turn on <b>+ Current file</b> to include the open file.</div>');
       const chips = el('div', 'cp-chips');
       for (const t of CHIPS) { const b = el('button', 'cp-chip', esc(t)); b.onclick = () => { q.value = t; q.focus(); autoGrow(); }; chips.append(b); }
@@ -710,7 +764,7 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
         if (m.file) turn.append(el('div', 'cp-file', esc(m.file)));
         const b = el('div', 'cp-body'); b.textContent = m.text; turn.append(b);
       } else {
-        turn.append(el('div', 'cp-head', '<span class="cp-av">' + ic('copilot') + '</span><span>GitHub Copilot</span>'));
+        turn.append(copilotHead());
         turn.append(renderMd(m.text, MD));
         const acts = el('div', 'cp-acts');
         const cb = el('button', '', 'Copy'); cb.onclick = () => copy(m.text);
@@ -718,7 +772,24 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       }
       msgs.append(turn);
     }
-    if (c.phase === 'thinking') msgs.append(el('div', 'cp-think', ic('loading', 'modifier-spin') + ' Copilot is thinking…'));
+    if (thinking) {
+      const l = label(c);
+      const turn = el('div', 'cp-turn assistant');
+      turn.append(copilotHead());
+      if (c.stream) {
+        streamBody = renderMd(c.stream, MD);
+        streamBody.append(el('span', 'cp-cur'));
+        turn.append(streamBody);
+      } else {
+        turn.append(el('div', 'cp-skel', '<i></i><i></i><i></i>'));
+      }
+      const row = el('div', 'cp-think', '<span class="cp-dots"><i></i><i></i><i></i></span><span class="cp-tlabel">' + esc(l.t) + '</span><span class="cp-elapsed">' + l.secs + ' s</span>');
+      const stop = el('button', 'cp-stopb', 'Stop');
+      stop.onclick = async () => { try { await AI('chat_stop'); } catch (e) { fail(e); } sigMsgs = ''; info = await AI('info'); drawChat(); };
+      row.append(stop);
+      turn.append(row);
+      msgs.append(turn);
+    }
     if (c.phase === 'error') {
       const e = el('div', 'cp-err'); e.textContent = c.error || 'Chat failed';
       const cb = el('button', 'tbtn', 'Copy error'); cb.style.marginTop = '6px'; cb.style.display = 'block'; cb.onclick = () => copy(c.error || 'Chat failed');
@@ -765,7 +836,38 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
   };
   send.onclick = doSend;
   q.onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doSend(); } };
-  $q('.cp-clear').onclick = async () => { await AI('chat_clear'); sigMsgs = ''; ctx.draw(); };
+  $q('.cp-clear').onclick = async () => { await AI('chat_new'); sigMsgs = ''; ctx.draw(); };
+  const ago = (t) => {
+    const d = Math.max(0, Date.now() / 1000 - t);
+    if (d < 90) return 'now';
+    if (d < 5400) return Math.round(d / 60) + ' min';
+    if (d < 129600) return Math.round(d / 3600) + ' h';
+    return Math.round(d / 86400) + ' d';
+  };
+  $q('.cp-hist').onclick = async (ev) => {
+    let list = [];
+    try { list = (await AI('chats_list')) || []; } catch (e) { fail(e); return; }
+    const cur = info && info.chat && info.chat.id;
+    const hasCur = !!(info && info.chat && (info.chat.messages || []).length);
+    const refresh = () => { sigMsgs = ''; ctx.draw(); };
+    const items = list.map((h) => ({ label: h.title, hint: ago(h.updated), checked: h.id === cur, run: async () => { await AI('chat_open', h.id); refresh(); } }));
+    if (!items.length) items.push({ label: 'No saved chats yet', disabled: true });
+    items.push('-');
+    items.push({ label: 'Rename this chat\u2026', disabled: !hasCur, run: async () => {
+      const t = await dialog({ title: 'Rename chat', input: true, ok: 'Rename', value: (info.chat.title || '') });
+      if (t) { await AI('chat_rename', cur, t); refresh(); }
+    } });
+    items.push({ label: 'Delete this chat', disabled: !hasCur, run: async () => {
+      const ok = await dialog({ title: 'Delete this chat?', text: 'The messages in this chat will be removed.', ok: 'Delete' });
+      if (ok) { await AI('chat_delete', cur); refresh(); }
+    } });
+    items.push({ label: 'Delete all chats\u2026', disabled: !list.length, run: async () => {
+      const ok = await dialog({ title: 'Delete all chats?', text: 'Every saved chat will be removed. This cannot be undone.', ok: 'Delete all' });
+      if (ok) { await AI('chat_delete_all'); refresh(); }
+    } });
+    const r = ev.currentTarget.getBoundingClientRect();
+    popupMenu(items, r.left - 160, r.bottom + 2);
+  };
 
   ctx.draw = async () => {
     const ok = fresh(ctx);
