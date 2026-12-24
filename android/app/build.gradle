@@ -15,8 +15,8 @@ android {
         applicationId 'dev.nvgui.app'
         minSdk 24
         targetSdk 34
-        versionCode 25
-        versionName '0.5.19'
+        versionCode 26
+        versionName '0.5.20'
         // The workflow runs inside the project's repository, so the app can learn where to download the backend from.
         buildConfigField 'String', 'REPO', ("\"" + (System.getenv('GITHUB_REPOSITORY') ?: '') + "\"").toString()
     }

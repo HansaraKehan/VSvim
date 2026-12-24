@@ -81,6 +81,7 @@ handlers = createHandlers({
 handlers.preview = (mode) => preview(mode);
 handlers.splitTab = (zone) => splitTab(zone, toast).then(pollStatus).catch(fail);
 handlers.copilotSettings = () => openSettings('Copilot');
+handlers.chatHistory = () => openChatHistory();
 execHooks.js = handlers;
 for (const c of COMMANDS) {
   const run = c.js ? () => { const h = handlers[c.js]; if (!h) return toast('Not available yet'); return h(c.arg); } : () => runSpec(c);
@@ -536,6 +537,48 @@ function openSettings(start) {
   body.append(nav, content);
   page.append(body);
   draw();
+}
+
+// Saved Copilot chats on a full page: search, open, rename and delete.
+async function openChatHistory() {
+  const AI = (fn, ...a) => lua("return require('nvgui.ai')." + fn + '(...)', a);
+  let list = [], current = null, q = '';
+  const content = el('div', 'pcontent');
+  const when = (t) => (t ? new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+  async function load() {
+    try {
+      list = (await AI('chats_list')) || [];
+      const info = await AI('info');
+      current = info && info.chat && info.chat.id;
+    } catch (e) { fail(e); }
+    draw();
+  }
+  function draw() {
+    content.innerHTML = '';
+    const shown = list.filter((h) => String(h.title).toLowerCase().includes(q.toLowerCase()));
+    for (const h of shown) {
+      const row = el('div', 'hrow' + (h.id === current ? ' on' : ''));
+      const main = el('button', 'hmain', '<span>' + esc(h.title) + '</span><small>' + esc(when(h.updated)) + '</small>');
+      main.onclick = async () => {
+        try { await AI('chat_open', h.id); closePage(); wb.showView('copilot'); } catch (e) { fail(e); }
+      };
+      row.append(main,
+        btn('edit', 'Rename', async () => { const t = await dialog({ title: 'Rename chat', input: true, ok: 'Rename', value: h.title }); if (t) { await AI('chat_rename', h.id, t).catch(fail); load(); } }),
+        btn('trash', 'Delete', async () => { if (await dialog({ title: 'Delete this chat?', text: h.title, ok: 'Delete' })) { await AI('chat_delete', h.id).catch(fail); load(); } }));
+      content.append(row);
+    }
+    if (!shown.length) content.append(el('div', 'empty', list.length ? 'No chats match your search.' : 'No saved chats yet.'));
+  }
+  page.innerHTML = '';
+  page.classList.add('show');
+  const { head } = pageHead('Chat history', true, (v) => { q = v.trim(); draw(); }, [
+    btn('clear-all', 'Delete all chats', async () => { if (list.length && await dialog({ title: 'Delete all chats?', text: 'Every saved chat will be removed. This cannot be undone.', ok: 'Delete all' })) { await AI('chat_delete_all').catch(fail); load(); } }),
+  ]);
+  const body = el('div', 'pbody');
+  body.append(content);
+  page.append(head, body);
+  content.append(el('div', 'empty', 'Loading…'));
+  await load();
 }
 
 function openJson(kind) {

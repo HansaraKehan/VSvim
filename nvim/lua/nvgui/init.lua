@@ -6,6 +6,9 @@ local function warn(mod, err)
 end
 
 function M.setup()
+  -- Neovim always draws a status line between windows that are stacked. Show it as a plain divider, without the path.
+  vim.opt.fillchars:append({ stl = '─', stlnc = '─' })
+  vim.o.statusline = '%#WinSeparator#%='
   local uv = vim.uv or vim.loop
   local plugins = uv.os_homedir() .. '/.nvgui/plugins/'
   for _, name in ipairs({ 'plenary.nvim', 'copilot.lua', 'CopilotChat.nvim', 'nvim-dap' }) do

@@ -17,7 +17,7 @@ local function remember(w, b)
 end
 
 function M.setup()
-  vim.api.nvim_create_autocmd({ 'BufWinEnter', 'WinNew' }, { callback = function(a)
+  vim.api.nvim_create_autocmd('BufWinEnter', { callback = function(a)
     local w = vim.api.nvim_get_current_win()
     remember(w, vim.api.nvim_win_get_buf(w))
   end })

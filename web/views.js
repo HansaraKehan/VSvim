@@ -721,7 +721,7 @@ export function mountCopilotAccount(acct, leave) {
 registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', create(ctx) {
   ctx.poll = 1500;
   const SEND_ICON = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span class="cp-ctitle"></span><button class="cp-hist" title="Saved chats" aria-label="Chat history"><i class="codicon codicon-history"></i></button><button class="cp-clear" title="Start a new chat" aria-label="New chat"><i class="codicon codicon-add"></i></button></div>' +
+  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span class="cp-ctitle"></span><button class="cp-gear" title="Copilot settings" aria-label="Copilot settings"><i class="codicon codicon-settings-gear"></i></button><button class="cp-hist" title="Saved chats" aria-label="Chat history"><i class="codicon codicon-history"></i></button><button class="cp-clear" title="Start a new chat" aria-label="New chat"><i class="codicon codicon-add"></i></button></div>' +
     '<div class="cp-msgs"></div><div class="cp-auth"></div><div class="cp-inbox"><textarea class="cp-q" rows="1" placeholder="Ask Copilot" autocapitalize="sentences"></textarea>' +
     '<div class="cp-inbar"><button class="cp-ctx" title="Send the open file along with your question">+ Current file</button><button class="cp-ctx cp-model" title="Choose the model that answers">Model \u25be</button><button class="cp-send" title="Send">' + SEND_ICON + '</button></div></div></div></div>';
   const $q = (s) => ctx.el.querySelector(s);
@@ -890,37 +890,8 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
   send.onclick = doSend;
   q.onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doSend(); } };
   $q('.cp-clear').onclick = async () => { await AI('chat_new'); sigMsgs = ''; ctx.draw(); };
-  const ago = (t) => {
-    const d = Math.max(0, Date.now() / 1000 - t);
-    if (d < 90) return 'now';
-    if (d < 5400) return Math.round(d / 60) + ' min';
-    if (d < 129600) return Math.round(d / 3600) + ' h';
-    return Math.round(d / 86400) + ' d';
-  };
-  $q('.cp-hist').onclick = async (ev) => {
-    const r = ev.currentTarget.getBoundingClientRect(); // read before any await: the browser clears currentTarget
-    let list = [];
-    try { list = (await AI('chats_list')) || []; } catch (e) { fail(e); return; }
-    const cur = info && info.chat && info.chat.id;
-    const hasCur = !!(info && info.chat && (info.chat.messages || []).length);
-    const refresh = () => { sigMsgs = ''; ctx.draw(); };
-    const items = list.map((h) => ({ label: h.title, hint: ago(h.updated), checked: h.id === cur, run: async () => { await AI('chat_open', h.id); refresh(); } }));
-    if (!items.length) items.push({ label: 'No saved chats yet', disabled: true });
-    items.push('-');
-    items.push({ label: 'Rename this chat\u2026', disabled: !hasCur, run: async () => {
-      const t = await dialog({ title: 'Rename chat', input: true, ok: 'Rename', value: (info.chat.title || '') });
-      if (t) { await AI('chat_rename', cur, t); refresh(); }
-    } });
-    items.push({ label: 'Delete this chat', disabled: !hasCur, run: async () => {
-      const ok = await dialog({ title: 'Delete this chat?', text: 'The messages in this chat will be removed.', ok: 'Delete' });
-      if (ok) { await AI('chat_delete', cur); refresh(); }
-    } });
-    items.push({ label: 'Delete all chats\u2026', disabled: !list.length, run: async () => {
-      const ok = await dialog({ title: 'Delete all chats?', text: 'Every saved chat will be removed. This cannot be undone.', ok: 'Delete all' });
-      if (ok) { await AI('chat_delete_all'); refresh(); }
-    } });
-    popupMenu(items, r.left - 160, r.bottom + 2);
-  };
+  $q('.cp-gear').onclick = () => { if (execHooks.js.copilotSettings) execHooks.js.copilotSettings(); };
+  $q('.cp-hist').onclick = () => { if (execHooks.js.chatHistory) execHooks.js.chatHistory(); };
 
   ctx.draw = async () => {
     const ok = fresh(ctx);

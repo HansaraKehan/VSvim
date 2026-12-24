@@ -275,6 +275,8 @@ table.grid{table-layout:fixed;border-collapse:separate;border-spacing:0}.grid th
 body.wsplit #tabs-row,body.wsplit #crumbs{display:none}#wtabs{z-index:5}
 .wtbar{overflow:hidden}.wtscroll{display:flex;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}.wtbar #tab-actions{margin-left:auto;align-items:center}
 .cp-settings{max-width:560px}.cp-settings .cp-who,.cp-settings .cp-sw{font-size:13px;padding:8px 0}
+.hrow{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--border)}.hrow.on{background:var(--hover)}.hrow>button{flex:none;min-width:34px;min-height:34px}
+.hrow>button.hmain{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;padding:10px 8px;text-align:left}.hmain span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hmain small{color:var(--muted)}
 </style>
 </head>
 <body>
@@ -3412,7 +3414,7 @@ function mountCopilotAccount(acct, leave) {
 registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', create(ctx) {
   ctx.poll = 1500;
   const SEND_ICON = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span class="cp-ctitle"></span><button class="cp-hist" title="Saved chats" aria-label="Chat history"><i class="codicon codicon-history"></i></button><button class="cp-clear" title="Start a new chat" aria-label="New chat"><i class="codicon codicon-add"></i></button></div>' +
+  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span class="cp-ctitle"></span><button class="cp-gear" title="Copilot settings" aria-label="Copilot settings"><i class="codicon codicon-settings-gear"></i></button><button class="cp-hist" title="Saved chats" aria-label="Chat history"><i class="codicon codicon-history"></i></button><button class="cp-clear" title="Start a new chat" aria-label="New chat"><i class="codicon codicon-add"></i></button></div>' +
     '<div class="cp-msgs"></div><div class="cp-auth"></div><div class="cp-inbox"><textarea class="cp-q" rows="1" placeholder="Ask Copilot" autocapitalize="sentences"></textarea>' +
     '<div class="cp-inbar"><button class="cp-ctx" title="Send the open file along with your question">+ Current file</button><button class="cp-ctx cp-model" title="Choose the model that answers">Model \u25be</button><button class="cp-send" title="Send">' + SEND_ICON + '</button></div></div></div></div>';
   const $q = (s) => ctx.el.querySelector(s);
@@ -3581,37 +3583,8 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
   send.onclick = doSend;
   q.onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doSend(); } };
   $q('.cp-clear').onclick = async () => { await AI('chat_new'); sigMsgs = ''; ctx.draw(); };
-  const ago = (t) => {
-    const d = Math.max(0, Date.now() / 1000 - t);
-    if (d < 90) return 'now';
-    if (d < 5400) return Math.round(d / 60) + ' min';
-    if (d < 129600) return Math.round(d / 3600) + ' h';
-    return Math.round(d / 86400) + ' d';
-  };
-  $q('.cp-hist').onclick = async (ev) => {
-    const r = ev.currentTarget.getBoundingClientRect(); // read before any await: the browser clears currentTarget
-    let list = [];
-    try { list = (await AI('chats_list')) || []; } catch (e) { fail(e); return; }
-    const cur = info && info.chat && info.chat.id;
-    const hasCur = !!(info && info.chat && (info.chat.messages || []).length);
-    const refresh = () => { sigMsgs = ''; ctx.draw(); };
-    const items = list.map((h) => ({ label: h.title, hint: ago(h.updated), checked: h.id === cur, run: async () => { await AI('chat_open', h.id); refresh(); } }));
-    if (!items.length) items.push({ label: 'No saved chats yet', disabled: true });
-    items.push('-');
-    items.push({ label: 'Rename this chat\u2026', disabled: !hasCur, run: async () => {
-      const t = await dialog({ title: 'Rename chat', input: true, ok: 'Rename', value: (info.chat.title || '') });
-      if (t) { await AI('chat_rename', cur, t); refresh(); }
-    } });
-    items.push({ label: 'Delete this chat', disabled: !hasCur, run: async () => {
-      const ok = await dialog({ title: 'Delete this chat?', text: 'The messages in this chat will be removed.', ok: 'Delete' });
-      if (ok) { await AI('chat_delete', cur); refresh(); }
-    } });
-    items.push({ label: 'Delete all chats\u2026', disabled: !list.length, run: async () => {
-      const ok = await dialog({ title: 'Delete all chats?', text: 'Every saved chat will be removed. This cannot be undone.', ok: 'Delete all' });
-      if (ok) { await AI('chat_delete_all'); refresh(); }
-    } });
-    popupMenu(items, r.left - 160, r.bottom + 2);
-  };
+  $q('.cp-gear').onclick = () => { if (execHooks.js.copilotSettings) execHooks.js.copilotSettings(); };
+  $q('.cp-hist').onclick = () => { if (execHooks.js.chatHistory) execHooks.js.chatHistory(); };
 
   ctx.draw = async () => {
     const ok = fresh(ctx);
@@ -5283,6 +5256,7 @@ handlers = createHandlers({
 handlers.preview = (mode) => preview(mode);
 handlers.splitTab = (zone) => splitTab(zone, toast).then(pollStatus).catch(fail);
 handlers.copilotSettings = () => openSettings('Copilot');
+handlers.chatHistory = () => openChatHistory();
 execHooks.js = handlers;
 for (const c of COMMANDS) {
   const run = c.js ? () => { const h = handlers[c.js]; if (!h) return toast('Not available yet'); return h(c.arg); } : () => runSpec(c);
@@ -5738,6 +5712,48 @@ function openSettings(start) {
   body.append(nav, content);
   page.append(body);
   draw();
+}
+
+// Saved Copilot chats on a full page: search, open, rename and delete.
+async function openChatHistory() {
+  const AI = (fn, ...a) => lua("return require('nvgui.ai')." + fn + '(...)', a);
+  let list = [], current = null, q = '';
+  const content = el('div', 'pcontent');
+  const when = (t) => (t ? new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+  async function load() {
+    try {
+      list = (await AI('chats_list')) || [];
+      const info = await AI('info');
+      current = info && info.chat && info.chat.id;
+    } catch (e) { fail(e); }
+    draw();
+  }
+  function draw() {
+    content.innerHTML = '';
+    const shown = list.filter((h) => String(h.title).toLowerCase().includes(q.toLowerCase()));
+    for (const h of shown) {
+      const row = el('div', 'hrow' + (h.id === current ? ' on' : ''));
+      const main = el('button', 'hmain', '<span>' + esc(h.title) + '</span><small>' + esc(when(h.updated)) + '</small>');
+      main.onclick = async () => {
+        try { await AI('chat_open', h.id); closePage(); wb.showView('copilot'); } catch (e) { fail(e); }
+      };
+      row.append(main,
+        btn('edit', 'Rename', async () => { const t = await dialog({ title: 'Rename chat', input: true, ok: 'Rename', value: h.title }); if (t) { await AI('chat_rename', h.id, t).catch(fail); load(); } }),
+        btn('trash', 'Delete', async () => { if (await dialog({ title: 'Delete this chat?', text: h.title, ok: 'Delete' })) { await AI('chat_delete', h.id).catch(fail); load(); } }));
+      content.append(row);
+    }
+    if (!shown.length) content.append(el('div', 'empty', list.length ? 'No chats match your search.' : 'No saved chats yet.'));
+  }
+  page.innerHTML = '';
+  page.classList.add('show');
+  const { head } = pageHead('Chat history', true, (v) => { q = v.trim(); draw(); }, [
+    btn('clear-all', 'Delete all chats', async () => { if (list.length && await dialog({ title: 'Delete all chats?', text: 'Every saved chat will be removed. This cannot be undone.', ok: 'Delete all' })) { await AI('chat_delete_all').catch(fail); load(); } }),
+  ]);
+  const body = el('div', 'pbody');
+  body.append(content);
+  page.append(head, body);
+  content.append(el('div', 'empty', 'Loading…'));
+  await load();
 }
 
 function openJson(kind) {

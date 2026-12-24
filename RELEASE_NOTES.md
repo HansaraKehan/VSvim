@@ -1,3 +1,9 @@
+## What's new in 0.5.20
+
+- **No file path strip between splits.** When windows are stacked, only a thin divider separates them.
+- **Copilot settings button.** A gear next to the history and new chat icons opens **Settings → Copilot**.
+- **Chat history opens as a full page** instead of a popup, with search, rename, delete and delete all.
+
 ## What's new in 0.5.19
 
 - **A split tab shows on one side only.** Dragging a tab to a side, or using **Split Right** or **Split Down**, now moves it there instead of leaving a copy behind. With only one file open there is nothing to leave on the other side, so the app asks you to open a second file first. **Open Preview to the Side** works with one file as before.
