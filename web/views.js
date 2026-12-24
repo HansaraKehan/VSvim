@@ -325,70 +325,89 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
   let current = -1, counter = 0;
   const strip = el('span', 'tstrip');
   ctx.tools.append(strip, btn('add', 'New Terminal', () => addSession()), btn('trash', 'Kill Terminal', () => kill(current)));
-  // Copying: xterm draws its own text, which Android cannot select. "Copy text" (or press and hold) puts the
-  // terminal's text in a plain view where the normal selection handles and Copy menu work.
-  const bar = el('div', 'xbar termbar'), holder = el('div', 'tholder');
-  ctx.el.classList.add('termroot');
-  ctx.el.append(bar, holder);
-  const chip = (label, title, fn) => { const b = el('button', 'tbtn', label); b.title = title; b.onclick = fn; return b; };
-  const allText = (term) => {
-    const buf = term.buffer.active;
-    let text = '';
-    for (let i = 0; i < buf.length; i++) {
-      const l = buf.getLine(i);
-      if (!l) continue;
-      const next = buf.getLine(i + 1);
-      text += l.translateToString(!(next && next.isWrapped)) + (next && next.isWrapped ? '' : '\n');
-    }
-    return text.replace(/\s+$/, '');
-  };
+  // Copy and paste like VS Code: select in the terminal itself (drag a mouse, or press and hold then drag a finger),
+  // then use the menu or Ctrl+C. xterm draws its own text, so the finger position is turned into character cells here.
   const copyOut = async (t) => toast(!t ? 'Nothing to copy' : (await writeClip(t)) ? 'Copied' : 'Could not copy');
-  function copyView() {
-    const s = sessions[current];
-    if (!s || holder.querySelector('.termsel')) return;
-    s.term.blur();
-    const box = el('div', 'termsel'), head = el('div', 'xbar'), pre = el('pre', 'xsel');
-    pre.textContent = allText(s.term);
-    let picked = '';
-    const selected = () => { const g = window.getSelection(); return g && g.rangeCount && pre.contains(g.anchorNode) ? String(g) : ''; };
-    const one = chip('Copy selected', 'Copy the highlighted text', () => copyOut(picked || selected()));
-    // Read the selection before the tap on the button can clear it.
-    one.onpointerdown = (e) => { picked = selected(); e.preventDefault(); };
-    head.append(el('span', 'xnote', 'Press and hold to select'), one, chip('Copy all', 'Copy everything', () => copyOut(pre.textContent)), chip('Done', 'Back to the terminal', () => { box.remove(); s.term.focus(); }));
-    box.append(head, pre);
-    holder.append(box);
-    pre.scrollTop = pre.scrollHeight;
-  }
-  const paste = async () => {
-    const s = sessions[current];
-    if (!s) return;
+  const paste = async (s) => {
     let t = null;
     try { t = window.Native && window.Native.getClipboard ? String(window.Native.getClipboard() || '') : await navigator.clipboard.readText(); } catch (e) { t = null; }
     if (t === null) t = await dialog({ title: 'Paste', text: 'Paste your text here.', input: true, ok: 'Paste' });
     if (t) s.term.paste(t);
     s.term.focus();
   };
-  bar.append(chip('Copy text', 'Select and copy text from the terminal', copyView), chip('Paste', 'Paste the clipboard', paste));
+  function termMenu(s, x, y) {
+    const picked = s.term.getSelection(); // kept now: a resize (keyboard hiding) clears the highlight
+    popupMenu([
+      { label: 'Copy', disabled: !picked, run: () => { copyOut(picked); s.term.clearSelection(); } },
+      { label: 'Paste', run: () => paste(s) },
+      { label: 'Select All', run: () => { s.term.selectAll(); setTimeout(() => termMenu(s, x, y), 0); } },
+      { label: 'Clear', run: () => s.term.clear() },
+    ], x, y);
+  }
   function attachSelect(s) {
-    let timer = 0, x = 0, y = 0;
-    const stop = () => clearTimeout(timer);
+    const term = s.term;
+    let timer = 0, start = null, anchor = null, touching = false;
+    const cell = (x, y) => {
+      const r = s.box.querySelector('.xterm-screen').getBoundingClientRect();
+      const col = Math.max(0, Math.min(term.cols - 1, Math.floor((x - r.left) / (r.width / term.cols))));
+      const row = Math.max(0, Math.min(term.rows - 1, Math.floor((y - r.top) / (r.height / term.rows))));
+      return { col, row: term.buffer.active.viewportY + row };
+    };
+    const mark = (a, b) => {
+      const i = a.row * term.cols + a.col, j = b.row * term.cols + b.col, from = Math.min(i, j);
+      term.select(from % term.cols, Math.floor(from / term.cols), Math.abs(j - i) + 1);
+    };
+    const word = (c) => {
+      const line = term.buffer.active.getLine(c.row), text = line ? line.translateToString(false) : '';
+      let a = c.col, b = c.col;
+      if (/\S/.test(text[c.col] || ' ')) { while (a > 0 && /\S/.test(text[a - 1])) a--; while (b < term.cols - 1 && /\S/.test(text[b + 1] || ' ')) b++; }
+      return [{ row: c.row, col: a }, { row: c.row, col: b }];
+    };
+    const hold = () => {
+      anchor = word(cell(start.x, start.y));
+      mark(anchor[0], anchor[1]);
+      try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) { /* not supported */ }
+    };
+    // Capture phase, so that xterm does not also scroll or clear the selection while the finger is selecting.
     s.box.addEventListener('touchstart', (e) => {
-      stop();
+      clearTimeout(timer);
+      anchor = null;
+      touching = true;
       if (e.touches.length !== 1) return;
-      x = e.touches[0].clientX; y = e.touches[0].clientY;
-      timer = setTimeout(copyView, 550);
+      start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      timer = setTimeout(hold, 450);
     }, { capture: true, passive: true });
-    s.box.addEventListener('touchmove', (e) => { if (Math.hypot(e.touches[0].clientX - x, e.touches[0].clientY - y) > 10) stop(); }, { capture: true, passive: true });
-    s.box.addEventListener('touchend', stop, { capture: true });
-    s.box.addEventListener('touchcancel', stop, { capture: true });
-    // Right click: copy the mouse selection if there is one.
-    s.box.addEventListener('contextmenu', (e) => { e.preventDefault(); stop(); if (s.term.hasSelection()) copyOut(s.term.getSelection()); else copyView(); }, true);
-    // Keyboard: Ctrl+Shift+C / Ctrl+Shift+V (plain Ctrl+C still interrupts).
-    s.term.attachCustomKeyEventHandler((e) => {
-      if (e.type !== 'keydown' || !e.ctrlKey || !e.shiftKey) return true;
-      if (e.code === 'KeyC') { e.preventDefault(); copyOut(s.term.getSelection() || allText(s.term)); return false; }
-      if (e.code === 'KeyV') { e.preventDefault(); paste(); return false; }
-      return true;
+    s.box.addEventListener('touchmove', (e) => {
+      const x = e.touches[0].clientX, y = e.touches[0].clientY;
+      if (!anchor) { if (start && Math.hypot(x - start.x, y - start.y) > 10) clearTimeout(timer); return; }
+      e.preventDefault();
+      e.stopPropagation();
+      const r = s.box.getBoundingClientRect();
+      if (y < r.top + 18) term.scrollLines(-1);
+      if (y > r.bottom - 18) term.scrollLines(1);
+      const c = cell(x, y), before = c.row < anchor[0].row || (c.row === anchor[0].row && c.col < anchor[0].col);
+      mark(before ? anchor[1] : anchor[0], c);
+    }, { capture: true, passive: false });
+    const end = (e) => {
+      clearTimeout(timer);
+      touching = false;
+      if (!anchor) return;
+      anchor = null;
+      if (e.cancelable) e.preventDefault(); // no mouse click afterwards: it would clear the selection
+      e.stopPropagation();
+      const t = e.changedTouches[0];
+      termMenu(s, t.clientX, t.clientY + 12);
+    };
+    s.box.addEventListener('touchend', end, { capture: true, passive: false });
+    s.box.addEventListener('touchcancel', () => { clearTimeout(timer); anchor = null; touching = false; }, { capture: true });
+    // Right click. A finger held down also raises this event, and is handled above.
+    s.box.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); if (!touching) termMenu(s, e.clientX, e.clientY); }, true);
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown' || !e.ctrlKey || e.altKey) return true;
+      // Ctrl+C copies when something is selected, otherwise it interrupts. Ctrl+V lets the normal paste happen.
+      if (e.code === 'KeyC' && term.hasSelection()) { e.preventDefault(); copyOut(term.getSelection()); term.clearSelection(); return false; }
+      if (e.code === 'KeyC' && e.shiftKey) { e.preventDefault(); return false; }
+      return e.code !== 'KeyV';
     });
   }
   const termTheme = () => {
@@ -417,7 +436,6 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
   }
   function show(i) {
     current = i;
-    holder.querySelectorAll('.termsel').forEach((n) => n.remove());
     sessions.forEach((s, j) => { s.box.style.display = j === i ? '' : 'none'; });
     renderStrip();
     fit();
@@ -430,9 +448,9 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
     if (s.ws && s.ws.readyState === 1) s.ws.send(JSON.stringify({ t: 'r', c: s.term.cols, r: s.term.rows }));
   }
   function addSession() {
-    if (typeof Terminal === 'undefined') { holder.innerHTML = ''; holder.append(empty('The terminal needs the bridge with its terminal packages. Run <b>npm install --omit=dev</b> in the bridge folder and restart it.')); return; }
+    if (typeof Terminal === 'undefined') { ctx.el.innerHTML = ''; ctx.el.append(empty('The terminal needs the bridge with its terminal packages. Run <b>npm install --omit=dev</b> in the bridge folder and restart it.')); return; }
     const box = el('div', 'tbox');
-    holder.append(box);
+    ctx.el.append(box);
     const term = new Terminal(opts());
     const fitAddon = new FitAddon.FitAddon();
     term.loadAddon(fitAddon);
@@ -454,7 +472,6 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
     try { s.ws.close(); } catch (e) { /* closed */ }
     s.term.dispose();
     s.box.remove();
-    holder.querySelectorAll('.termsel').forEach((n) => n.remove());
     sessions.splice(i, 1);
     if (sessions.length) show(Math.max(0, i - 1)); else { current = -1; renderStrip(); }
   }
@@ -561,7 +578,7 @@ function renderMd(text, handlers) {
 registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', create(ctx) {
   ctx.poll = 1500;
   const SEND_ICON = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span class="cp-ctitle"></span><button class="tbtn cp-hist" title="Saved chats">History</button><button class="tbtn cp-clear" title="Start a new chat">New chat</button></div>' +
+  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span class="cp-ctitle"></span><button class="cp-hist" title="Saved chats" aria-label="Chat history"><i class="codicon codicon-history"></i></button><button class="cp-clear" title="Start a new chat" aria-label="New chat"><i class="codicon codicon-add"></i></button></div>' +
     '<div class="cp-msgs"></div><div class="cp-auth"></div><div class="cp-inbox"><textarea class="cp-q" rows="1" placeholder="Ask Copilot" autocapitalize="sentences"></textarea>' +
     '<div class="cp-inbar"><button class="cp-ctx" title="Send the open file along with your question">+ Current file</button><button class="cp-ctx cp-model" title="Choose the model that answers">Model \u25be</button><button class="cp-send" title="Send">' + SEND_ICON + '</button></div></div></div></div>';
   const $q = (s) => ctx.el.querySelector(s);
@@ -845,6 +862,7 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
     return Math.round(d / 86400) + ' d';
   };
   $q('.cp-hist').onclick = async (ev) => {
+    const r = ev.currentTarget.getBoundingClientRect(); // read before any await: the browser clears currentTarget
     let list = [];
     try { list = (await AI('chats_list')) || []; } catch (e) { fail(e); return; }
     const cur = info && info.chat && info.chat.id;
@@ -865,7 +883,6 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       const ok = await dialog({ title: 'Delete all chats?', text: 'Every saved chat will be removed. This cannot be undone.', ok: 'Delete all' });
       if (ok) { await AI('chat_delete_all'); refresh(); }
     } });
-    const r = ev.currentTarget.getBoundingClientRect();
     popupMenu(items, r.left - 160, r.bottom + 2);
   };
 

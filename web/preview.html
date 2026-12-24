@@ -94,7 +94,7 @@ body.zen #titlebar,body.zen .actbar,body.zen .dock,body.zen #status,body.zen #ke
 #tab-actions{display:flex;flex:none}
 #crumbs{display:flex;align-items:center;gap:2px;height:22px;flex:none;padding:0 12px;font-size:12px;color:var(--muted);overflow:hidden;white-space:nowrap}
 #crumbs .codicon{font-size:12px}
-#stage{position:relative;flex:1;min-height:0;touch-action:none}
+#stage{position:relative;flex:1;min-height:0;touch-action:none}#stage .pvpane,#stage .pvpane *{touch-action:auto}
 #c{position:absolute;inset:0;width:100%;height:100%}
 #ovr{position:absolute;top:0;right:0;bottom:0;width:18px;z-index:4;touch-action:none}
 #ovr .ovr-thumb{position:absolute;right:3px;width:8px;border-radius:4px;background:rgba(160,160,160,.35);transition:background .15s}
@@ -246,11 +246,11 @@ html,body,#app,.xterm,.tbox,.xterm *{-webkit-user-select:none;user-select:none;-
 input,textarea,[contenteditable],.cp-turn,.cp-turn *,.cp-err,.cp-code,.logt,.sel{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .xterm-helper-textarea{-webkit-user-select:text;user-select:text}
 #tabs,#tabs *,.wtbar,.wtbar *,.vtools,.vtools *{touch-action:pan-x}
-/* Terminal toolbar and copy view, and the Preview, Data, API and Git Graph panels */
-.termroot{display:flex;flex-direction:column}.tholder{flex:1;min-height:0;position:relative}
-.termsel{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;background:var(--editor)}
-.termsel pre{flex:1;min-height:0;overflow:auto;margin:0;padding:6px 8px;font:13px/1.45 monospace;white-space:pre-wrap;word-break:break-all}
+/* The Preview, Data, API and Git Graph panels */
 .xsel,.xsel *,#app .xmain input,#app .xmain textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.phost{flex:1;min-height:0;display:flex;flex-direction:column}
+#pvlayer{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}.pvpane{position:absolute;display:flex;flex-direction:column;pointer-events:auto;background:var(--editor);touch-action:auto}
+.pvbar{display:flex;justify-content:flex-end;gap:4px;padding:2px 6px;flex:none}.pvbar button{width:28px;height:26px;border-radius:4px}.pvbar button.on{background:var(--accent);color:#fff}.pvbar button[hidden]{display:none}
 .xview{height:100%;display:flex;flex-direction:column}.xmain{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
 .xbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 8px;flex:none}.xrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.xcol{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}.xcol[hidden],.xin[hidden]{display:none}
 .xin{background:var(--input);color:var(--fg);border:1px solid var(--border);border-radius:4px;padding:5px 8px;min-width:0;max-width:100%}
@@ -269,6 +269,8 @@ table.grid{table-layout:fixed;border-collapse:separate;border-spacing:0}.grid th
 .ritem{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--border)}.ritem.drop .rs{text-decoration:line-through;color:var(--muted)}.ritem.drag{background:var(--hover)}.rgrip{touch-action:none;padding:8px}.ritem .rs{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Narrow screens: header buttons scroll instead of covering the panel tabs */
 .ptabs{overflow:hidden}.ptlist{min-width:96px}.ptright{flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
+/* Terminal: touches must land on an element that survives a redraw, or a finger selection is cut off */
+.tbox .xterm-rows,.tbox .xterm-rows *{pointer-events:none}.tbox .xterm,.tbox .xterm *{touch-action:none}
 </style>
 </head>
 <body>
@@ -289,7 +291,7 @@ table.grid{table-layout:fixed;border-collapse:separate;border-spacing:0}.grid th
         <div id="editor-area">
           <div id="tabs-row"><div id="tabs"></div><div id="tab-actions"></div></div>
           <div id="crumbs"></div>
-          <div id="stage"><canvas id="c"></canvas><div id="wtabs"></div></div>
+          <div id="stage"><canvas id="c"></canvas><div id="wtabs"></div><div id="pvlayer"></div></div>
         </div>
         <section class="dock dock-bottom" id="dock-bottom" hidden></section>
       </div>
@@ -2022,6 +2024,9 @@ const COMMANDS = [
   { id: 'workbench.action.closeActiveEditor', cat: VIEW, title: 'Close Editor', js: 'closeEditor' },
   { id: 'workbench.action.nextEditor', cat: VIEW, title: 'Open Next Editor', ex: 'bnext' },
   { id: 'workbench.action.previousEditor', cat: VIEW, title: 'Open Previous Editor', ex: 'bprevious' },
+  { id: 'markdown.showPreview', cat: VIEW, title: 'Open Preview', js: 'preview', arg: 'here' },
+  { id: 'markdown.showPreviewToSide', cat: VIEW, title: 'Open Preview to the Side', js: 'preview', arg: 'side' },
+  { id: 'nvgui.preview.browser', cat: VIEW, title: 'Open Preview in Browser', js: 'preview', arg: 'browser' },
   { id: 'workbench.action.splitEditor', cat: VIEW, title: 'Split Editor Right', ex: 'vsplit' },
   { id: 'workbench.action.splitEditorDown', cat: VIEW, title: 'Split Editor Down', ex: 'split' },
   { id: 'workbench.action.closeEditorGroup', cat: VIEW, title: 'Close Editor Group', ex: 'close' },
@@ -3007,70 +3012,89 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
   let current = -1, counter = 0;
   const strip = el('span', 'tstrip');
   ctx.tools.append(strip, btn('add', 'New Terminal', () => addSession()), btn('trash', 'Kill Terminal', () => kill(current)));
-  // Copying: xterm draws its own text, which Android cannot select. "Copy text" (or press and hold) puts the
-  // terminal's text in a plain view where the normal selection handles and Copy menu work.
-  const bar = el('div', 'xbar termbar'), holder = el('div', 'tholder');
-  ctx.el.classList.add('termroot');
-  ctx.el.append(bar, holder);
-  const chip = (label, title, fn) => { const b = el('button', 'tbtn', label); b.title = title; b.onclick = fn; return b; };
-  const allText = (term) => {
-    const buf = term.buffer.active;
-    let text = '';
-    for (let i = 0; i < buf.length; i++) {
-      const l = buf.getLine(i);
-      if (!l) continue;
-      const next = buf.getLine(i + 1);
-      text += l.translateToString(!(next && next.isWrapped)) + (next && next.isWrapped ? '' : '\n');
-    }
-    return text.replace(/\s+$/, '');
-  };
+  // Copy and paste like VS Code: select in the terminal itself (drag a mouse, or press and hold then drag a finger),
+  // then use the menu or Ctrl+C. xterm draws its own text, so the finger position is turned into character cells here.
   const copyOut = async (t) => toast(!t ? 'Nothing to copy' : (await writeClip(t)) ? 'Copied' : 'Could not copy');
-  function copyView() {
-    const s = sessions[current];
-    if (!s || holder.querySelector('.termsel')) return;
-    s.term.blur();
-    const box = el('div', 'termsel'), head = el('div', 'xbar'), pre = el('pre', 'xsel');
-    pre.textContent = allText(s.term);
-    let picked = '';
-    const selected = () => { const g = window.getSelection(); return g && g.rangeCount && pre.contains(g.anchorNode) ? String(g) : ''; };
-    const one = chip('Copy selected', 'Copy the highlighted text', () => copyOut(picked || selected()));
-    // Read the selection before the tap on the button can clear it.
-    one.onpointerdown = (e) => { picked = selected(); e.preventDefault(); };
-    head.append(el('span', 'xnote', 'Press and hold to select'), one, chip('Copy all', 'Copy everything', () => copyOut(pre.textContent)), chip('Done', 'Back to the terminal', () => { box.remove(); s.term.focus(); }));
-    box.append(head, pre);
-    holder.append(box);
-    pre.scrollTop = pre.scrollHeight;
-  }
-  const paste = async () => {
-    const s = sessions[current];
-    if (!s) return;
+  const paste = async (s) => {
     let t = null;
     try { t = window.Native && window.Native.getClipboard ? String(window.Native.getClipboard() || '') : await navigator.clipboard.readText(); } catch (e) { t = null; }
     if (t === null) t = await dialog({ title: 'Paste', text: 'Paste your text here.', input: true, ok: 'Paste' });
     if (t) s.term.paste(t);
     s.term.focus();
   };
-  bar.append(chip('Copy text', 'Select and copy text from the terminal', copyView), chip('Paste', 'Paste the clipboard', paste));
+  function termMenu(s, x, y) {
+    const picked = s.term.getSelection(); // kept now: a resize (keyboard hiding) clears the highlight
+    popupMenu([
+      { label: 'Copy', disabled: !picked, run: () => { copyOut(picked); s.term.clearSelection(); } },
+      { label: 'Paste', run: () => paste(s) },
+      { label: 'Select All', run: () => { s.term.selectAll(); setTimeout(() => termMenu(s, x, y), 0); } },
+      { label: 'Clear', run: () => s.term.clear() },
+    ], x, y);
+  }
   function attachSelect(s) {
-    let timer = 0, x = 0, y = 0;
-    const stop = () => clearTimeout(timer);
+    const term = s.term;
+    let timer = 0, start = null, anchor = null, touching = false;
+    const cell = (x, y) => {
+      const r = s.box.querySelector('.xterm-screen').getBoundingClientRect();
+      const col = Math.max(0, Math.min(term.cols - 1, Math.floor((x - r.left) / (r.width / term.cols))));
+      const row = Math.max(0, Math.min(term.rows - 1, Math.floor((y - r.top) / (r.height / term.rows))));
+      return { col, row: term.buffer.active.viewportY + row };
+    };
+    const mark = (a, b) => {
+      const i = a.row * term.cols + a.col, j = b.row * term.cols + b.col, from = Math.min(i, j);
+      term.select(from % term.cols, Math.floor(from / term.cols), Math.abs(j - i) + 1);
+    };
+    const word = (c) => {
+      const line = term.buffer.active.getLine(c.row), text = line ? line.translateToString(false) : '';
+      let a = c.col, b = c.col;
+      if (/\S/.test(text[c.col] || ' ')) { while (a > 0 && /\S/.test(text[a - 1])) a--; while (b < term.cols - 1 && /\S/.test(text[b + 1] || ' ')) b++; }
+      return [{ row: c.row, col: a }, { row: c.row, col: b }];
+    };
+    const hold = () => {
+      anchor = word(cell(start.x, start.y));
+      mark(anchor[0], anchor[1]);
+      try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) { /* not supported */ }
+    };
+    // Capture phase, so that xterm does not also scroll or clear the selection while the finger is selecting.
     s.box.addEventListener('touchstart', (e) => {
-      stop();
+      clearTimeout(timer);
+      anchor = null;
+      touching = true;
       if (e.touches.length !== 1) return;
-      x = e.touches[0].clientX; y = e.touches[0].clientY;
-      timer = setTimeout(copyView, 550);
+      start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      timer = setTimeout(hold, 450);
     }, { capture: true, passive: true });
-    s.box.addEventListener('touchmove', (e) => { if (Math.hypot(e.touches[0].clientX - x, e.touches[0].clientY - y) > 10) stop(); }, { capture: true, passive: true });
-    s.box.addEventListener('touchend', stop, { capture: true });
-    s.box.addEventListener('touchcancel', stop, { capture: true });
-    // Right click: copy the mouse selection if there is one.
-    s.box.addEventListener('contextmenu', (e) => { e.preventDefault(); stop(); if (s.term.hasSelection()) copyOut(s.term.getSelection()); else copyView(); }, true);
-    // Keyboard: Ctrl+Shift+C / Ctrl+Shift+V (plain Ctrl+C still interrupts).
-    s.term.attachCustomKeyEventHandler((e) => {
-      if (e.type !== 'keydown' || !e.ctrlKey || !e.shiftKey) return true;
-      if (e.code === 'KeyC') { e.preventDefault(); copyOut(s.term.getSelection() || allText(s.term)); return false; }
-      if (e.code === 'KeyV') { e.preventDefault(); paste(); return false; }
-      return true;
+    s.box.addEventListener('touchmove', (e) => {
+      const x = e.touches[0].clientX, y = e.touches[0].clientY;
+      if (!anchor) { if (start && Math.hypot(x - start.x, y - start.y) > 10) clearTimeout(timer); return; }
+      e.preventDefault();
+      e.stopPropagation();
+      const r = s.box.getBoundingClientRect();
+      if (y < r.top + 18) term.scrollLines(-1);
+      if (y > r.bottom - 18) term.scrollLines(1);
+      const c = cell(x, y), before = c.row < anchor[0].row || (c.row === anchor[0].row && c.col < anchor[0].col);
+      mark(before ? anchor[1] : anchor[0], c);
+    }, { capture: true, passive: false });
+    const end = (e) => {
+      clearTimeout(timer);
+      touching = false;
+      if (!anchor) return;
+      anchor = null;
+      if (e.cancelable) e.preventDefault(); // no mouse click afterwards: it would clear the selection
+      e.stopPropagation();
+      const t = e.changedTouches[0];
+      termMenu(s, t.clientX, t.clientY + 12);
+    };
+    s.box.addEventListener('touchend', end, { capture: true, passive: false });
+    s.box.addEventListener('touchcancel', () => { clearTimeout(timer); anchor = null; touching = false; }, { capture: true });
+    // Right click. A finger held down also raises this event, and is handled above.
+    s.box.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); if (!touching) termMenu(s, e.clientX, e.clientY); }, true);
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown' || !e.ctrlKey || e.altKey) return true;
+      // Ctrl+C copies when something is selected, otherwise it interrupts. Ctrl+V lets the normal paste happen.
+      if (e.code === 'KeyC' && term.hasSelection()) { e.preventDefault(); copyOut(term.getSelection()); term.clearSelection(); return false; }
+      if (e.code === 'KeyC' && e.shiftKey) { e.preventDefault(); return false; }
+      return e.code !== 'KeyV';
     });
   }
   const termTheme = () => {
@@ -3099,7 +3123,6 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
   }
   function show(i) {
     current = i;
-    holder.querySelectorAll('.termsel').forEach((n) => n.remove());
     sessions.forEach((s, j) => { s.box.style.display = j === i ? '' : 'none'; });
     renderStrip();
     fit();
@@ -3112,9 +3135,9 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
     if (s.ws && s.ws.readyState === 1) s.ws.send(JSON.stringify({ t: 'r', c: s.term.cols, r: s.term.rows }));
   }
   function addSession() {
-    if (typeof Terminal === 'undefined') { holder.innerHTML = ''; holder.append(empty('The terminal needs the bridge with its terminal packages. Run <b>npm install --omit=dev</b> in the bridge folder and restart it.')); return; }
+    if (typeof Terminal === 'undefined') { ctx.el.innerHTML = ''; ctx.el.append(empty('The terminal needs the bridge with its terminal packages. Run <b>npm install --omit=dev</b> in the bridge folder and restart it.')); return; }
     const box = el('div', 'tbox');
-    holder.append(box);
+    ctx.el.append(box);
     const term = new Terminal(opts());
     const fitAddon = new FitAddon.FitAddon();
     term.loadAddon(fitAddon);
@@ -3136,7 +3159,6 @@ registerView({ id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'panel
     try { s.ws.close(); } catch (e) { /* closed */ }
     s.term.dispose();
     s.box.remove();
-    holder.querySelectorAll('.termsel').forEach((n) => n.remove());
     sessions.splice(i, 1);
     if (sessions.length) show(Math.max(0, i - 1)); else { current = -1; renderStrip(); }
   }
@@ -3243,7 +3265,7 @@ function renderMd(text, handlers) {
 registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', create(ctx) {
   ctx.poll = 1500;
   const SEND_ICON = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span class="cp-ctitle"></span><button class="tbtn cp-hist" title="Saved chats">History</button><button class="tbtn cp-clear" title="Start a new chat">New chat</button></div>' +
+  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span class="cp-ctitle"></span><button class="cp-hist" title="Saved chats" aria-label="Chat history"><i class="codicon codicon-history"></i></button><button class="cp-clear" title="Start a new chat" aria-label="New chat"><i class="codicon codicon-add"></i></button></div>' +
     '<div class="cp-msgs"></div><div class="cp-auth"></div><div class="cp-inbox"><textarea class="cp-q" rows="1" placeholder="Ask Copilot" autocapitalize="sentences"></textarea>' +
     '<div class="cp-inbar"><button class="cp-ctx" title="Send the open file along with your question">+ Current file</button><button class="cp-ctx cp-model" title="Choose the model that answers">Model \u25be</button><button class="cp-send" title="Send">' + SEND_ICON + '</button></div></div></div></div>';
   const $q = (s) => ctx.el.querySelector(s);
@@ -3527,6 +3549,7 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
     return Math.round(d / 86400) + ' d';
   };
   $q('.cp-hist').onclick = async (ev) => {
+    const r = ev.currentTarget.getBoundingClientRect(); // read before any await: the browser clears currentTarget
     let list = [];
     try { list = (await AI('chats_list')) || []; } catch (e) { fail(e); return; }
     const cur = info && info.chat && info.chat.id;
@@ -3547,7 +3570,6 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       const ok = await dialog({ title: 'Delete all chats?', text: 'Every saved chat will be removed. This cannot be undone.', ok: 'Delete all' });
       if (ok) { await AI('chat_delete_all'); refresh(); }
     } });
-    const r = ev.currentTarget.getBoundingClientRect();
     popupMenu(items, r.left - 160, r.bottom + 2);
   };
 
@@ -4242,6 +4264,76 @@ function createWorkbench(cb) {
 
 return { createWorkbench };
 })();
+__mods["previewdoc"] = (function () {
+'use strict';
+// The rendered preview, shared by the Preview panel, the editor preview window and the page for other browsers.
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const extOf = (name) => (/\.([^./]+)$/.exec(name) || [0, ''])[1].toLowerCase();
+const canPreview = (name) => ['md', 'markdown', 'mmd', 'mermaid', 'html', 'htm', 'svg'].includes(extOf(name));
+const isHtml = (name) => ['html', 'htm', 'svg'].includes(extOf(name));
+
+// Address of the folder a file is in, so that its images and style sheets load.
+function baseUrl(file, root, key) {
+  const dir = file.startsWith(root + '/') ? file.slice(root.length + 1).split('/').slice(0, -1) : [];
+  return location.origin + '/preview/' + key + '/' + dir.map(encodeURIComponent).join('/') + (dir.length ? '/' : '');
+}
+
+function frameDoc(ext, text, base, nonce, run) {
+  const origin = location.origin;
+  const json = JSON.stringify(text).replace(/</g, '\\u003c');
+  const report = 'addEventListener("scroll",()=>parent.postMessage({nv:"scroll",y:scrollY},"*"));';
+  if (ext === 'html' || ext === 'htm' || ext === 'svg') {
+    const head = '<base href="' + esc(base) + '">';
+    return /<head[^>]*>/i.test(text) ? text.replace(/<head[^>]*>/i, (m) => m + head) : head + text;
+  }
+  const csp = "default-src 'none'; script-src 'nonce-" + nonce + "' " + origin + "/lib/; style-src 'unsafe-inline' " + origin + '/lib/; font-src ' + origin + '/lib/ data:; img-src * data:';
+  const lib = (f) => '<script nonce="' + nonce + '" src="' + origin + '/lib/' + f + '"></' + 'script>';
+  return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + csp + '"><meta name="viewport" content="width=device-width,initial-scale=1"><base href="' + esc(base) + '">' +
+    '<link rel="stylesheet" href="' + origin + '/lib/katex.css"><style>body{font:15px/1.6 system-ui,sans-serif;margin:12px;color:#ccc;background:#1f1f1f;word-wrap:break-word}a{color:#4daafc}pre,code{background:#2b2b2b;border-radius:4px;font-size:13px}pre{padding:10px;overflow:auto}code{padding:1px 4px}pre code{padding:0}table{border-collapse:collapse;display:block;overflow:auto}td,th{border:1px solid #444;padding:4px 10px}img,svg{max-width:100%}blockquote{border-left:3px solid #555;margin-left:0;padding-left:12px;color:#999}</style><div id="o"></div>' +
+    lib('marked.js') + lib('katex.js') + lib('mermaid.js') +
+    '<script nonce="' + nonce + '">' + report + 'const src=' + json + ',kind=' + JSON.stringify(ext) + ';const o=document.getElementById("o");' +
+    'const E=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;");' +
+    'if(!window.marked){o.textContent="The preview libraries are missing. Run npm install --omit=dev in the bridge folder.";}else{' +
+    'if(kind==="mmd"||kind==="mermaid"){o.innerHTML="<pre class=mermaid>"+E(src)+"</pre>";}else{' +
+    // Math is taken out before Markdown sees it, but never out of code.
+    'const math=[];const safe=src.split(/(```[\\s\\S]*?```|`[^`\\n]*`)/).map((p,i)=>i%2?p:p.replace(/\\$\\$([\\s\\S]+?)\\$\\$|\\$(?!\\s)([^$\\n]+?)(?<!\\s)\\$(?!\\d)/g,(m,a,b)=>"@@M"+(math.push([a||b,!!a])-1)+"@@")).join("");' +
+    'o.innerHTML=marked.parse(safe).replace(/@@M(\\d+)@@/g,(m,i)=>window.katex?katex.renderToString(math[i][0],{displayMode:math[i][1],throwOnError:false}):E(math[i][0]));' +
+    'o.querySelectorAll("code.language-mermaid").forEach(c=>{const p=c.parentNode;p.className="mermaid";p.textContent=c.textContent;});}' +
+    'if(window.mermaid){mermaid.initialize({startOnLoad:false,theme:"dark"});mermaid.run().catch(()=>{}).then(()=>scrollTo(0,' + (Number(run) || 0) + '));}else scrollTo(0,' + (Number(run) || 0) + ');}' +
+    'addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("a[href]");if(!a)return;const h=a.getAttribute("href");e.preventDefault();if(/^https?:/i.test(h))parent.postMessage({nv:"open",u:h},"*");});</' + 'script>';
+}
+
+// Keeps one sandboxed frame inside host, and the reading position when the text changes.
+function createPreview(host) {
+  let frame = null, y = 0, last = '';
+  const onMessage = (e) => {
+    if (!frame || e.source !== frame.contentWindow || !e.data) return;
+    if (e.data.nv === 'scroll') y = e.data.y;
+    if (e.data.nv === 'open' && /^https?:/i.test(e.data.u)) { if (window.Native && window.Native.openUrl) window.Native.openUrl(e.data.u); else window.open(e.data.u, '_blank', 'noopener'); }
+  };
+  window.addEventListener('message', onMessage);
+  return {
+    show(file, text, base, scripts) {
+      if (file !== last) { y = 0; last = file; }
+      const f = document.createElement('iframe');
+      f.className = 'pframe';
+      // Never allow-same-origin: the page being previewed must not reach the app or its token.
+      f.setAttribute('sandbox', !isHtml(file) || scripts ? 'allow-scripts' : '');
+      f.setAttribute('referrerpolicy', 'no-referrer');
+      const nonce = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+      f.srcdoc = frameDoc(extOf(file), text, base, nonce, y);
+      host.innerHTML = '';
+      host.append(f);
+      frame = f;
+    },
+    clear() { frame = null; host.innerHTML = ''; },
+    destroy() { window.removeEventListener('message', onMessage); },
+  };
+}
+
+return { extOf, canPreview, isHtml, baseUrl, createPreview };
+})();
 __mods["gridlogic"] = (function () {
 'use strict';
 // Pure helpers for the Data and Git Graph panels (no DOM, so they can be tested).
@@ -4327,6 +4419,7 @@ __mods["panels"] = (function () {
 const { lua, api, token } = __mods["rpc"];
 const { el, esc, btn, toast, fail, dialog, writeClip, popupMenu } = __mods["util"];
 const { registerView } = __mods["views"];
+const { createPreview, baseUrl, canPreview, isHtml, extOf } = __mods["previewdoc"];
 const { parseCsv, csvSet, matches, compare, graphLanes } = __mods["gridlogic"];
 
 const PANELS = true;
@@ -4344,10 +4437,9 @@ function layout(ctx) {
   ctx.el.append(wrap);
   return { bar, main };
 }
-const BUF_INFO = "local b=vim.api.nvim_get_current_buf() return {b, vim.api.nvim_buf_get_name(b), vim.api.nvim_buf_get_changedtick(b)}";
+const BUF_INFO = "local b=vim.api.nvim_get_current_buf() b=vim.b[b].nvgui_preview or b return {b, vim.api.nvim_buf_get_name(b), vim.api.nvim_buf_get_changedtick(b)}";
 const BUF_TEXT = "return table.concat(vim.api.nvim_buf_get_lines(..., 0, -1, false), '\\n')";
 const BUF_SET = "local b,tick,text=... if vim.api.nvim_buf_get_changedtick(b)~=tick then return false end vim.api.nvim_buf_set_lines(b,0,-1,false,vim.split(text,'\\n',{plain=true})) return true";
-const extOf = (name) => (/\.([^./]+)$/.exec(name) || [0, ''])[1].toLowerCase();
 
 // ---- Data grid: sort, filter, resize columns, edit a cell ----
 // o: { columns, rows: [[value]], edit(rowIndex, colIndex, text) or null, note }
@@ -4518,45 +4610,18 @@ registerView({ id: 'table', title: 'Data', icon: 'table', kind: 'panel', create(
 } });
 
 // ---- Preview: Markdown (with math and Mermaid), Mermaid, HTML and SVG ----
-function frameDoc(ext, text, base, nonce, run) {
-  const origin = location.origin;
-  const json = JSON.stringify(text).replace(/</g, '\\u003c');
-  const report = 'addEventListener("scroll",()=>parent.postMessage({nv:"scroll",y:scrollY},"*"));';
-  if (ext === 'html' || ext === 'htm' || ext === 'svg') {
-    const head = '<base href="' + esc(base) + '">';
-    return /<head[^>]*>/i.test(text) ? text.replace(/<head[^>]*>/i, (m) => m + head) : head + text;
-  }
-  const csp = "default-src 'none'; script-src 'nonce-" + nonce + "' " + origin + "/lib/; style-src 'unsafe-inline' " + origin + '/lib/; font-src ' + origin + '/lib/ data:; img-src * data:';
-  const lib = (f) => '<script nonce="' + nonce + '" src="' + origin + '/lib/' + f + '"></' + 'script>';
-  return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + csp + '"><meta name="viewport" content="width=device-width,initial-scale=1"><base href="' + esc(base) + '">' +
-    '<link rel="stylesheet" href="' + origin + '/lib/katex.css"><style>body{font:15px/1.6 system-ui,sans-serif;margin:12px;color:#ccc;background:#1f1f1f;word-wrap:break-word}a{color:#4daafc}pre,code{background:#2b2b2b;border-radius:4px;font-size:13px}pre{padding:10px;overflow:auto}code{padding:1px 4px}pre code{padding:0}table{border-collapse:collapse;display:block;overflow:auto}td,th{border:1px solid #444;padding:4px 10px}img,svg{max-width:100%}blockquote{border-left:3px solid #555;margin-left:0;padding-left:12px;color:#999}</style><div id="o"></div>' +
-    lib('marked.js') + lib('katex.js') + lib('mermaid.js') +
-    '<script nonce="' + nonce + '">' + report + 'const src=' + json + ',kind=' + JSON.stringify(ext) + ';const o=document.getElementById("o");' +
-    'const E=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;");' +
-    'if(!window.marked){o.textContent="The preview libraries are missing. Run npm install --omit=dev in the bridge folder.";}else{' +
-    'if(kind==="mmd"||kind==="mermaid"){o.innerHTML="<pre class=mermaid>"+E(src)+"</pre>";}else{' +
-    // Math is taken out before Markdown sees it, but never out of code.
-    'const math=[];const safe=src.split(/(```[\\s\\S]*?```|`[^`\\n]*`)/).map((p,i)=>i%2?p:p.replace(/\\$\\$([\\s\\S]+?)\\$\\$|\\$(?!\\s)([^$\\n]+?)(?<!\\s)\\$(?!\\d)/g,(m,a,b)=>"@@M"+(math.push([a||b,!!a])-1)+"@@")).join("");' +
-    'o.innerHTML=marked.parse(safe).replace(/@@M(\\d+)@@/g,(m,i)=>window.katex?katex.renderToString(math[i][0],{displayMode:math[i][1],throwOnError:false}):E(math[i][0]));' +
-    'o.querySelectorAll("code.language-mermaid").forEach(c=>{const p=c.parentNode;p.className="mermaid";p.textContent=c.textContent;});}' +
-    'if(window.mermaid){mermaid.initialize({startOnLoad:false,theme:"dark"});mermaid.run().catch(()=>{}).then(()=>scrollTo(0,' + (Number(run) || 0) + '));}else scrollTo(0,' + (Number(run) || 0) + ');}' +
-    'addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("a[href]");if(!a)return;const h=a.getAttribute("href");e.preventDefault();if(/^https?:/i.test(h))parent.postMessage({nv:"open",u:h},"*");});</' + 'script>';
-}
-
 registerView({ id: 'preview', title: 'Preview', icon: 'open-preview', kind: 'panel', create(ctx) {
   const { bar, main } = layout(ctx);
   if (demo()) { main.append(note('Live preview of Markdown, Mermaid, HTML and SVG files needs the bridge.')); return; }
   const name = el('span', 'xnote');
   const js = el('label', 'xchk', '<input type="checkbox"> run scripts (HTML)');
-  let frame = null, seen = '', scrollY = 0, last = '', key = null;
+  let seen = '';
+  const host = el('div', 'phost');
+  const view = createPreview(host);
   const force = () => { seen = ''; ctx.draw(); };
   js.firstChild.onchange = force;
   bar.append(name, js, button('Reload', force));
-  window.addEventListener('message', (e) => {
-    if (!frame || e.source !== frame.contentWindow || !e.data) return;
-    if (e.data.nv === 'scroll') scrollY = e.data.y;
-    if (e.data.nv === 'open' && /^https?:/i.test(e.data.u)) { if (window.Native && window.Native.openUrl) window.Native.openUrl(e.data.u); else window.open(e.data.u, '_blank', 'noopener'); }
-  });
+  main.append(host);
   let busy = false;
   ctx.poll = 900;
   ctx.draw = async () => {
@@ -4566,30 +4631,16 @@ registerView({ id: 'preview', title: 'Preview', icon: 'open-preview', kind: 'pan
       const [b, file, tick] = await lua(BUF_INFO);
       const id = b + ':' + tick;
       if (id === seen) return;
-      const ext = extOf(file);
-      if (!['md', 'markdown', 'mmd', 'mermaid', 'html', 'htm', 'svg'].includes(ext)) {
-        seen = id; frame = null; name.textContent = '';
-        main.innerHTML = '';
-        main.append(note('Open a Markdown, Mermaid, HTML or SVG file to see it here. React and LaTeX documents are not supported (math inside Markdown is).'));
+      if (!canPreview(file)) {
+        seen = id; name.textContent = '';
+        view.clear();
+        host.append(note('Open a Markdown, Mermaid, HTML or SVG file to see it here. React and LaTeX documents are not supported (math inside Markdown is).'));
         return;
       }
       const text = await lua(BUF_TEXT, [b]);
       const info = await api('/api/x/previewkey');
-      key = info.key;
-      if (file !== last) { scrollY = 0; last = file; }
-      const dir = file.startsWith(info.root + '/') ? file.slice(info.root.length + 1).split('/').slice(0, -1) : [];
-      const base = location.origin + '/preview/' + key + '/' + dir.map(encodeURIComponent).join('/') + (dir.length ? '/' : '');
-      const isHtml = ext === 'html' || ext === 'htm' || ext === 'svg';
-      js.hidden = !isHtml;
-      const f = el('iframe', 'pframe');
-      // Never allow-same-origin: the page being previewed must not reach the app or its token.
-      f.setAttribute('sandbox', !isHtml || js.firstChild.checked ? 'allow-scripts' : '');
-      f.setAttribute('referrerpolicy', 'no-referrer');
-      const nonce = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
-      f.srcdoc = frameDoc(ext, text, base, nonce, scrollY);
-      main.innerHTML = '';
-      main.append(f);
-      frame = f;
+      js.hidden = !isHtml(file);
+      view.show(file, text, baseUrl(file, info.root, info.key), js.firstChild.checked);
       name.textContent = file.split('/').pop();
       seen = id;
     } catch (e) { seen = ''; } finally { busy = false; }
@@ -4790,6 +4841,78 @@ registerView({ id: 'graph', title: 'Git Graph', icon: 'git-commit', kind: 'panel
 
 return { PANELS };
 })();
+__mods["editorpreview"] = (function () {
+'use strict';
+// Draws the preview over each Neovim window that holds a preview buffer, and opens previews.
+const { lua, api } = __mods["rpc"];
+const { el, $, btn, toast, fail, writeClip } = __mods["util"];
+const { createPreview, baseUrl, canPreview, isHtml } = __mods["previewdoc"];
+
+const panes = new Map();
+let busy = false;
+
+const externalUrl = (file, info) => location.origin + '/external.html#key=' + info.key + '&file=' + encodeURIComponent(file.slice(info.root.length + 1));
+
+async function openInBrowser(file) {
+  const info = await api('/api/x/previewkey');
+  if (!file.startsWith(info.root + '/')) return toast('Only files inside the open folder can be shown in a browser');
+  const url = externalUrl(file, info);
+  const copied = await writeClip(url);
+  if (window.Native && window.Native.openUrl) window.Native.openUrl(url); else window.open(url, '_blank', 'noopener');
+  toast((copied ? 'Link copied for other browsers. ' : '') + 'The browser shows the saved file.');
+}
+
+// mode: 'here' (in this window), 'side' (split to the right) or 'browser'. buf 0 means the current file.
+async function preview(mode, buf) {
+  try {
+    const file = await lua("local b=... if b==0 then b=vim.api.nvim_get_current_buf() end b=vim.b[b].nvgui_preview or b return vim.api.nvim_buf_get_name(b)", [buf || 0]);
+    if (!canPreview(file)) return toast('Preview works for saved Markdown, Mermaid, HTML and SVG files');
+    if (mode === 'browser') return await openInBrowser(file);
+    await lua("local b,s=... return require('nvgui.preview').open(b,s)", [buf || 0, mode === 'side']);
+    setTimeout(() => syncPreviews(), 150);
+  } catch (e) { fail(e); }
+}
+
+function pane(win) {
+  const box = el('div', 'pvpane'), bar = el('div', 'pvbar'), host = el('div', 'phost');
+  const p = { box, host, view: createPreview(host), seen: '', scripts: false, file: '' };
+  p.js = btn('debug-start', 'Run scripts in this page', () => { p.scripts = !p.scripts; p.js.classList.toggle('on', p.scripts); p.seen = ''; syncPreviews(); });
+  bar.append(p.js, btn('link-external', 'Open in browser', () => openInBrowser(p.file).catch(fail)), btn('refresh', 'Reload', () => { p.seen = ''; syncPreviews(); }));
+  box.append(bar, host);
+  for (const ev of ['touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel']) box.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
+  $('pvlayer').append(box);
+  panes.set(win, p);
+  return p;
+}
+
+async function syncPreviews(metrics) {
+  if (metrics) syncPreviews.metrics = metrics;
+  if (busy || !syncPreviews.metrics) return;
+  busy = true;
+  try {
+    const list = await lua("return require('nvgui.preview').info()");
+    const wins = Array.isArray(list) ? list : [];
+    const m = syncPreviews.metrics();
+    const live = new Set();
+    for (const [win, row, col, width, height, src, file, tick] of wins) {
+      live.add(win);
+      const p = panes.get(win) || pane(win);
+      Object.assign(p.box.style, { left: col * m.cw + 'px', top: row * m.ch + 'px', width: width * m.cw + 'px', height: height * m.ch + 'px' });
+      const id = src + ':' + tick + ':' + p.scripts;
+      if (id === p.seen) continue;
+      const text = await lua("return table.concat(vim.api.nvim_buf_get_lines(..., 0, -1, false), '\\n')", [src]);
+      const info = await api('/api/x/previewkey');
+      p.file = file;
+      p.js.hidden = !isHtml(file);
+      p.view.show(file, text, baseUrl(file, info.root, info.key), p.scripts);
+      p.seen = id;
+    }
+    for (const [win, p] of panes) if (!live.has(win)) { p.view.destroy(); p.box.remove(); panes.delete(win); }
+  } catch (e) { /* editor busy */ } finally { busy = false; }
+}
+
+return { preview, syncPreviews };
+})();
 __mods["overview"] = (function () {
 'use strict';
 // The position bar on the right edge of the editor, like VS Code's scrollbar with its overview ruler:
@@ -4947,7 +5070,7 @@ const tabDragJustEnded = () => Date.now() - justDragged < 400;
 
 // env: { stage, metrics: () => ({ cw, ch }), onDone: () => void, toast }
 function attachTabDrag(tab, buf, env) {
-  let timer = 0, armed = false, start = null, ghost = null, hint = null, wins = [], target = null;
+  let timer = 0, armed = false, moved = false, touching = false, start = null, ghost = null, hint = null, wins = [], target = null;
 
   function rects() {
     const sr = env.stage.getBoundingClientRect(), m = env.metrics();
@@ -4994,6 +5117,8 @@ function attachTabDrag(tab, buf, env) {
   tab.addEventListener('touchstart', (e) => {
     const t = e.touches[0];
     start = { x: t.clientX, y: t.clientY };
+    moved = false;
+    touching = true;
     clearTimeout(timer);
     timer = setTimeout(() => { if (start) arm(start.x, start.y); }, 320);
   }, { passive: true });
@@ -5004,11 +5129,20 @@ function attachTabDrag(tab, buf, env) {
       return;
     }
     if (e.cancelable) e.preventDefault();
+    if (start && Math.hypot(t.clientX - start.x, t.clientY - start.y) > 12) moved = true;
     place(t.clientX, t.clientY);
     over(t.clientX, t.clientY);
   }, { passive: false });
-  tab.addEventListener('touchend', (e) => { if (armed && e.cancelable) e.preventDefault(); finish(true); });
-  tab.addEventListener('touchcancel', () => finish(false));
+  // Press and hold without dragging opens the tab's menu.
+  tab.addEventListener('touchend', (e) => {
+    touching = false;
+    const menu = armed && !moved && env.onMenu, t = e.changedTouches[0];
+    if (armed && e.cancelable) e.preventDefault();
+    finish(!menu);
+    if (menu) env.onMenu(t.clientX, t.clientY);
+  });
+  tab.addEventListener('touchcancel', () => { touching = false; finish(false); });
+  tab.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!touching && env.onMenu) env.onMenu(e.clientX, e.clientY); });
   // mouse
   tab.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'mouse' || e.button !== 0) return;
@@ -5039,6 +5173,7 @@ const { createHandlers, runInPanel } = __mods["handlers"];
 const { createWorkbench } = __mods["workbench"];
 const { VIEWS, refreshGit } = __mods["views"];
 const { PANELS } = __mods["panels"];
+const { preview, syncPreviews } = __mods["editorpreview"];
 const { THEMES, applyTheme, syntaxColors, previewColors, SYNTAX_LABELS } = __mods["themes"];
 const { nvimOptions, gridOptions, menuBarMode, sideDocks, nvimTheme } = __mods["apply"];
 const { tabsFrom, baseName, fuzzy, prettyKey, languageName, crumbs } = __mods["logic"];
@@ -5106,6 +5241,7 @@ handlers = createHandlers({
   openKeybindings: () => openKeybindings(),
   restartEditor: async () => { try { await api('/api/restart', {}); toast('Restarting the editor...'); } catch (e) { fail(e); } },
 });
+handlers.preview = (mode) => preview(mode);
 execHooks.js = handlers;
 for (const c of COMMANDS) {
   const run = c.js ? () => { const h = handlers[c.js]; if (!h) return toast('Not available yet'); return h(c.arg); } : () => runSpec(c);
@@ -5161,17 +5297,29 @@ function renderTabs() {
       if (e.target.closest('.x')) { if (active) runCommand('workbench.action.closeActiveEditor'); else cmd('bdelete', b.id).catch(fail); }
       else if (!active) cmd('buffer', b.id).catch(fail);
     };
-    attachTabDrag(t, b.id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast });
+    attachTabDrag(t, b.id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast, onMenu: (x, y) => tabMenu(x, y, b.id) });
     box.append(t);
     if (active) setTimeout(() => t.scrollIntoView({ inline: 'nearest', block: 'nearest' }), 0);
   }
   renderCrumbs();
   renderTitle();
 }
+function tabMenu(x, y, buf, win) {
+  const go = async (fn) => { try { if (win) await lua("return require('nvgui.wintabs').activate(...)", [win, buf]); else await cmd('buffer', buf); await fn(); } catch (e) { fail(e); } pollStatus(); };
+  popupMenu([
+    { label: 'Open Preview', run: () => go(() => preview('here', buf)) },
+    { label: 'Open Preview to the Side', run: () => go(() => preview('side', buf)) },
+    { label: 'Open Preview in Browser', run: () => preview('browser', buf) },
+    '-',
+    { label: 'Split Right', run: () => go(() => runCommand('workbench.action.splitEditor')) },
+    { label: 'Split Down', run: () => go(() => runCommand('workbench.action.splitEditorDown')) },
+    { label: 'Close', run: () => go(() => runCommand('workbench.action.closeActiveEditor')) },
+  ], x, y);
+}
 function renderCrumbs() {
   const c = $('crumbs');
   const parts = crumbs(S.st.name, S.rootAbs);
-  c.hidden = !get('breadcrumbs.enabled') || !parts.length;
+  c.hidden = !get('breadcrumbs.enabled') || !parts.length || S.st.name.startsWith('preview://');
   c.innerHTML = parts.map((p) => esc(p)).join(' ' + ic('chevron-right') + ' ');
 }
 function renderTitle() {
@@ -5182,6 +5330,7 @@ function renderTitle() {
   cc.onclick = () => openPalette('');
 }
 $('tab-actions').append(
+  btn('open-preview', 'Open Preview to the Side', () => preview('side')),
   btn('play', 'Run File', () => runCommand('workbench.action.debug.run')),
   btn('split-horizontal', 'Split Editor Right', () => runCommand('workbench.action.splitEditor')),
   btn('ellipsis', 'More Actions...', () => openPalette('>')),
@@ -5274,7 +5423,7 @@ function renderWinTabs(wins) {
         } catch (err) { fail(err); }
         pollStatus();
       };
-      attachTabDrag(t, id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast });
+      attachTabDrag(t, id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast, onMenu: (x, y) => tabMenu(x, y, id, win) });
       bar.append(t);
     }
     for (const ev of ['touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel']) bar.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
@@ -5294,6 +5443,7 @@ async function pollStatus() {
     overview.update({ top: r[9], bot: r[10], total: r[11], line: r[0], marks: r[12] || [] });
     const wins = await lua("return require('nvgui.wintabs').info()").catch(() => []);
     renderWinTabs(Array.isArray(wins) ? wins : []);
+    syncPreviews(gridMetrics);
     if (before !== S.st.mod + '|' + S.st.name && !document.body.classList.contains('wsplit')) renderTabs();
   } catch (e) { /* editor busy or a prompt is open */ }
   polling = false;

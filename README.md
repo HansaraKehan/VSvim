@@ -80,7 +80,8 @@ To remove preview mode completely, run `tools/remove-preview.sh` from the reposi
 - Language servers start automatically once installed from the **Tools** view (Python, JS/TS, C/C++, Lua, Rust, shell, web files, Go). Definition, references, rename, format and quick fix are in the palette.
 - Debugging through nvim-dap (install it from Tools), source control with side-by-side diffs and margin markers, Copilot suggestions and chat, and Claude Code in a panel.
 - Bottom panels for live preview (Markdown, math, Mermaid, HTML, SVG), a data grid (CSV/TSV, SQLite), an HTTP API client and a Git graph with interactive rebase.
-- Terminal: press and hold to select and copy text.
+- Preview in an editor split (press and hold a tab) or in another browser.
+- Terminal: press and hold to select, then copy or paste.
 - Tools install into `~/.nvgui` (npm packages and plugins) or through `pkg` in Termux or `apt-get` elsewhere.
 
 ## Options

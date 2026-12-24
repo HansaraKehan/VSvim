@@ -1,0 +1,42 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview</title>
+<style>
+html,body{margin:0;height:100%;font:13px system-ui,sans-serif;background:#1f1f1f;color:#ccc}body{display:flex;flex-direction:column}
+#bar{display:flex;gap:12px;align-items:center;padding:6px 10px}#host{flex:1;display:flex;min-height:0}.pframe{flex:1;border:0;background:#fff}
+</style>
+</head>
+<body>
+<div id="bar"><b id="name"></b><label id="jsl" hidden><input id="js" type="checkbox"> run scripts</label><button id="reload">Reload</button><span id="msg"></span></div>
+<div id="host"></div>
+<script type="module">
+import { createPreview, canPreview, isHtml } from './previewdoc.js';
+const q = new URLSearchParams(location.hash.slice(1));
+const key = q.get('key') || '', file = q.get('file') || '';
+const path = file.split('/').map(encodeURIComponent).join('/');
+const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '';
+const $ = (id) => document.getElementById(id);
+const view = createPreview($('host'));
+let last = null;
+$('name').textContent = file.split('/').pop();
+$('jsl').hidden = !isHtml(file);
+async function tick() {
+  try {
+    const r = await fetch('/preview/' + encodeURIComponent(key) + '/' + path, { cache: 'no-store' });
+    if (!r.ok) throw new Error('This link has expired or the file is gone. Open it again from the editor.');
+    const text = await r.text();
+    $('msg').textContent = 'updates when you save';
+    if (text !== last) { last = text; view.show(file, text, location.origin + '/preview/' + key + '/' + dir, $('js').checked); }
+  } catch (e) { $('msg').textContent = e.message; }
+}
+const again = () => { last = null; tick(); };
+$('js').onchange = again;
+$('reload').onclick = again;
+if (canPreview(file)) { tick(); setInterval(tick, 1000); } else $('msg').textContent = 'Nothing to preview';
+</script>
+</body>
+</html>

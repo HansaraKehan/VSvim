@@ -45,7 +45,7 @@ export const tabDragJustEnded = () => Date.now() - justDragged < 400;
 
 // env: { stage, metrics: () => ({ cw, ch }), onDone: () => void, toast }
 export function attachTabDrag(tab, buf, env) {
-  let timer = 0, armed = false, start = null, ghost = null, hint = null, wins = [], target = null;
+  let timer = 0, armed = false, moved = false, touching = false, start = null, ghost = null, hint = null, wins = [], target = null;
 
   function rects() {
     const sr = env.stage.getBoundingClientRect(), m = env.metrics();
@@ -92,6 +92,8 @@ export function attachTabDrag(tab, buf, env) {
   tab.addEventListener('touchstart', (e) => {
     const t = e.touches[0];
     start = { x: t.clientX, y: t.clientY };
+    moved = false;
+    touching = true;
     clearTimeout(timer);
     timer = setTimeout(() => { if (start) arm(start.x, start.y); }, 320);
   }, { passive: true });
@@ -102,11 +104,20 @@ export function attachTabDrag(tab, buf, env) {
       return;
     }
     if (e.cancelable) e.preventDefault();
+    if (start && Math.hypot(t.clientX - start.x, t.clientY - start.y) > 12) moved = true;
     place(t.clientX, t.clientY);
     over(t.clientX, t.clientY);
   }, { passive: false });
-  tab.addEventListener('touchend', (e) => { if (armed && e.cancelable) e.preventDefault(); finish(true); });
-  tab.addEventListener('touchcancel', () => finish(false));
+  // Press and hold without dragging opens the tab's menu.
+  tab.addEventListener('touchend', (e) => {
+    touching = false;
+    const menu = armed && !moved && env.onMenu, t = e.changedTouches[0];
+    if (armed && e.cancelable) e.preventDefault();
+    finish(!menu);
+    if (menu) env.onMenu(t.clientX, t.clientY);
+  });
+  tab.addEventListener('touchcancel', () => { touching = false; finish(false); });
+  tab.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!touching && env.onMenu) env.onMenu(e.clientX, e.clientY); });
   // mouse
   tab.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'mouse' || e.button !== 0) return;

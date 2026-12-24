@@ -1,3 +1,11 @@
+## What's new in 0.5.17
+
+- **Preview as an editor window.** Press and hold (or right-click) a code tab and choose **Open Preview** or **Open Preview to the Side**, or tap the preview icon at the top right. It splits, resizes and closes like any code window and updates as you type.
+- **Preview in other browsers.** **Open Preview in Browser** opens the file in your default browser and copies the link for any other browser on the same phone. It shows the saved file and updates when you save.
+- **Terminal copy and paste like VS Code.** Press and hold to select a word, drag to extend, then choose **Copy**, **Paste**, **Select All** or **Clear**. With a mouse, select and right-click. Ctrl+C copies when text is selected, Ctrl+V pastes. The Copy text and Paste buttons are gone.
+- **Fixed:** chat **History** failed with "Cannot read properties of null".
+- **Fixed:** the History and New chat buttons are now icons and fit their borders.
+
 ## What's new in 0.5.16
 
 - **Copying from the terminal works.** Press and hold the terminal (or tap **Copy text**) to get its text with Android's normal selection handles, then use **Copy selected**, **Copy all** or the system Copy menu. There is also a **Paste** button, and Ctrl+Shift+C / Ctrl+Shift+V on a keyboard. The buttons now sit in their own bar inside the terminal, where a narrow screen cannot push them out of view.

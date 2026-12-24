@@ -10,6 +10,7 @@ import { createHandlers, runInPanel } from './handlers.js';
 import { createWorkbench } from './workbench.js';
 import { VIEWS, refreshGit } from './views.js';
 import { PANELS } from './panels.js';
+import { preview, syncPreviews } from './editorpreview.js';
 import { THEMES, applyTheme, syntaxColors, previewColors, SYNTAX_LABELS } from './themes.js';
 import { nvimOptions, gridOptions, menuBarMode, sideDocks, nvimTheme } from './apply.js';
 import { tabsFrom, baseName, fuzzy, prettyKey, languageName, crumbs } from './logic.js';
@@ -77,6 +78,7 @@ handlers = createHandlers({
   openKeybindings: () => openKeybindings(),
   restartEditor: async () => { try { await api('/api/restart', {}); toast('Restarting the editor...'); } catch (e) { fail(e); } },
 });
+handlers.preview = (mode) => preview(mode);
 execHooks.js = handlers;
 for (const c of COMMANDS) {
   const run = c.js ? () => { const h = handlers[c.js]; if (!h) return toast('Not available yet'); return h(c.arg); } : () => runSpec(c);
@@ -132,17 +134,29 @@ function renderTabs() {
       if (e.target.closest('.x')) { if (active) runCommand('workbench.action.closeActiveEditor'); else cmd('bdelete', b.id).catch(fail); }
       else if (!active) cmd('buffer', b.id).catch(fail);
     };
-    attachTabDrag(t, b.id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast });
+    attachTabDrag(t, b.id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast, onMenu: (x, y) => tabMenu(x, y, b.id) });
     box.append(t);
     if (active) setTimeout(() => t.scrollIntoView({ inline: 'nearest', block: 'nearest' }), 0);
   }
   renderCrumbs();
   renderTitle();
 }
+function tabMenu(x, y, buf, win) {
+  const go = async (fn) => { try { if (win) await lua("return require('nvgui.wintabs').activate(...)", [win, buf]); else await cmd('buffer', buf); await fn(); } catch (e) { fail(e); } pollStatus(); };
+  popupMenu([
+    { label: 'Open Preview', run: () => go(() => preview('here', buf)) },
+    { label: 'Open Preview to the Side', run: () => go(() => preview('side', buf)) },
+    { label: 'Open Preview in Browser', run: () => preview('browser', buf) },
+    '-',
+    { label: 'Split Right', run: () => go(() => runCommand('workbench.action.splitEditor')) },
+    { label: 'Split Down', run: () => go(() => runCommand('workbench.action.splitEditorDown')) },
+    { label: 'Close', run: () => go(() => runCommand('workbench.action.closeActiveEditor')) },
+  ], x, y);
+}
 function renderCrumbs() {
   const c = $('crumbs');
   const parts = crumbs(S.st.name, S.rootAbs);
-  c.hidden = !get('breadcrumbs.enabled') || !parts.length;
+  c.hidden = !get('breadcrumbs.enabled') || !parts.length || S.st.name.startsWith('preview://');
   c.innerHTML = parts.map((p) => esc(p)).join(' ' + ic('chevron-right') + ' ');
 }
 function renderTitle() {
@@ -153,6 +167,7 @@ function renderTitle() {
   cc.onclick = () => openPalette('');
 }
 $('tab-actions').append(
+  btn('open-preview', 'Open Preview to the Side', () => preview('side')),
   btn('play', 'Run File', () => runCommand('workbench.action.debug.run')),
   btn('split-horizontal', 'Split Editor Right', () => runCommand('workbench.action.splitEditor')),
   btn('ellipsis', 'More Actions...', () => openPalette('>')),
@@ -245,7 +260,7 @@ function renderWinTabs(wins) {
         } catch (err) { fail(err); }
         pollStatus();
       };
-      attachTabDrag(t, id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast });
+      attachTabDrag(t, id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast, onMenu: (x, y) => tabMenu(x, y, id, win) });
       bar.append(t);
     }
     for (const ev of ['touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel']) bar.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
@@ -265,6 +280,7 @@ async function pollStatus() {
     overview.update({ top: r[9], bot: r[10], total: r[11], line: r[0], marks: r[12] || [] });
     const wins = await lua("return require('nvgui.wintabs').info()").catch(() => []);
     renderWinTabs(Array.isArray(wins) ? wins : []);
+    syncPreviews(gridMetrics);
     if (before !== S.st.mod + '|' + S.st.name && !document.body.classList.contains('wsplit')) renderTabs();
   } catch (e) { /* editor busy or a prompt is open */ }
   polling = false;
