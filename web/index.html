@@ -272,6 +272,10 @@ table.grid{table-layout:fixed;border-collapse:separate;border-spacing:0}.grid th
 .ptabs{overflow:hidden}.ptlist{min-width:96px}.ptright{flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
 /* Terminal: touches must land on an element that survives a redraw, or a finger selection is cut off */
 .tbox .xterm-rows,.tbox .xterm-rows *{pointer-events:none}.tbox .xterm,.tbox .xterm *{touch-action:none}
+/* Split editors: only the per-split tab bars, with the action buttons at the top right */
+body.wsplit #tabs-row,body.wsplit #crumbs{display:none}#wtabs{z-index:5}
+.wtbar{overflow:hidden}.wtscroll{display:flex;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}.wtbar #tab-actions{margin-left:auto;align-items:center}
+.cp-settings{max-width:560px}.cp-settings .cp-who,.cp-settings .cp-sw{font-size:13px;padding:8px 0}
 </style>
 </head>
 <body>

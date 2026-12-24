@@ -68,8 +68,8 @@ export const COMMANDS = [
   { id: 'markdown.showPreview', cat: VIEW, title: 'Open Preview', js: 'preview', arg: 'here' },
   { id: 'markdown.showPreviewToSide', cat: VIEW, title: 'Open Preview to the Side', js: 'preview', arg: 'side' },
   { id: 'nvgui.preview.browser', cat: VIEW, title: 'Open Preview in Browser', js: 'preview', arg: 'browser' },
-  { id: 'workbench.action.splitEditor', cat: VIEW, title: 'Split Editor Right', ex: 'vsplit' },
-  { id: 'workbench.action.splitEditorDown', cat: VIEW, title: 'Split Editor Down', ex: 'split' },
+  { id: 'workbench.action.splitEditor', cat: VIEW, title: 'Split Editor Right', js: 'splitTab', arg: 'right' },
+  { id: 'workbench.action.splitEditorDown', cat: VIEW, title: 'Split Editor Down', js: 'splitTab', arg: 'bottom' },
   { id: 'workbench.action.closeEditorGroup', cat: VIEW, title: 'Close Editor Group', ex: 'close' },
   { id: 'workbench.action.quit', cat: FILE, title: 'Exit', js: 'quit' },
 

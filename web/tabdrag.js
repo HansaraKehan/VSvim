@@ -13,15 +13,8 @@ for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
 end
 return out
 `;
-const DROP_LUA = `
-local buf, win, zone = ...
-if win and win > 0 and vim.api.nvim_win_is_valid(win) then vim.api.nvim_set_current_win(win) end
-if zone == 'left' then vim.cmd('leftabove vsplit')
-elseif zone == 'right' then vim.cmd('rightbelow vsplit')
-elseif zone == 'top' then vim.cmd('leftabove split')
-elseif zone == 'bottom' then vim.cmd('rightbelow split') end
-vim.api.nvim_win_set_buf(0, buf)
-`;
+const DROP_LUA = "return require('nvgui.wintabs').move(...)";
+export const ONLY_ONE = 'Open a second file first. A tab shows on one side only.';
 
 // Pure: which part of a rectangle the point is in. Returns 'left', 'right', 'top', 'bottom' (within 28% of that edge) or 'center'.
 export function zoneAt(fx, fy) {
@@ -44,6 +37,12 @@ let justDragged = 0;
 export const tabDragJustEnded = () => Date.now() - justDragged < 400;
 
 // env: { stage, metrics: () => ({ cw, ch }), onDone: () => void, toast }
+// Split Right / Split Down: the current tab moves to the new side.
+export async function splitTab(zone, toast) {
+  const r = await lua("return require('nvgui.wintabs').move(vim.api.nvim_get_current_buf(), 0, 0, ...)", [zone]);
+  if (r === 'only') toast(ONLY_ONE);
+}
+
 export function attachTabDrag(tab, buf, env) {
   let timer = 0, armed = false, moved = false, touching = false, start = null, ghost = null, hint = null, wins = [], target = null;
 
@@ -83,7 +82,7 @@ export function attachTabDrag(tab, buf, env) {
     ghost = hint = null;
     if (was) {
       justDragged = Date.now();
-      if (drop && t) lua(DROP_LUA, [buf, t.win, t.zone]).then(() => env.onDone && env.onDone()).catch((e) => env.toast(e.message || String(e)));
+      if (drop && t) lua(DROP_LUA, [buf, env.win || 0, t.win, t.zone]).then((r) => { if (r === 'only') env.toast(ONLY_ONE); if (env.onDone) env.onDone(); }).catch((e) => env.toast(e.message || String(e)));
     }
     start = null;
   }

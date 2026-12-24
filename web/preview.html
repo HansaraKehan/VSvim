@@ -271,6 +271,10 @@ table.grid{table-layout:fixed;border-collapse:separate;border-spacing:0}.grid th
 .ptabs{overflow:hidden}.ptlist{min-width:96px}.ptright{flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
 /* Terminal: touches must land on an element that survives a redraw, or a finger selection is cut off */
 .tbox .xterm-rows,.tbox .xterm-rows *{pointer-events:none}.tbox .xterm,.tbox .xterm *{touch-action:none}
+/* Split editors: only the per-split tab bars, with the action buttons at the top right */
+body.wsplit #tabs-row,body.wsplit #crumbs{display:none}#wtabs{z-index:5}
+.wtbar{overflow:hidden}.wtscroll{display:flex;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}.wtbar #tab-actions{margin-left:auto;align-items:center}
+.cp-settings{max-width:560px}.cp-settings .cp-who,.cp-settings .cp-sw{font-size:13px;padding:8px 0}
 </style>
 </head>
 <body>
@@ -2027,8 +2031,8 @@ const COMMANDS = [
   { id: 'markdown.showPreview', cat: VIEW, title: 'Open Preview', js: 'preview', arg: 'here' },
   { id: 'markdown.showPreviewToSide', cat: VIEW, title: 'Open Preview to the Side', js: 'preview', arg: 'side' },
   { id: 'nvgui.preview.browser', cat: VIEW, title: 'Open Preview in Browser', js: 'preview', arg: 'browser' },
-  { id: 'workbench.action.splitEditor', cat: VIEW, title: 'Split Editor Right', ex: 'vsplit' },
-  { id: 'workbench.action.splitEditorDown', cat: VIEW, title: 'Split Editor Down', ex: 'split' },
+  { id: 'workbench.action.splitEditor', cat: VIEW, title: 'Split Editor Right', js: 'splitTab', arg: 'right' },
+  { id: 'workbench.action.splitEditorDown', cat: VIEW, title: 'Split Editor Down', js: 'splitTab', arg: 'bottom' },
   { id: 'workbench.action.closeEditorGroup', cat: VIEW, title: 'Close Editor Group', ex: 'close' },
   { id: 'workbench.action.quit', cat: FILE, title: 'Exit', js: 'quit' },
 
@@ -2217,8 +2221,8 @@ const ACTIONS = [
   { id: 'code-action', title: 'Quick fix', description: 'Show fixes and refactors available at the cursor', icon: 'lightbulb', lua: 'vim.lsp.buf.code_action()' },
   { id: 'next-problem', title: 'Next problem', description: 'Jump to the next error or warning', icon: 'arrow-down', lua: next(1) },
   { id: 'prev-problem', title: 'Previous problem', description: 'Jump to the previous error or warning', icon: 'arrow-up', lua: next(-1) },
-  { id: 'split-right', title: 'Split editor right', description: 'Show the file in a second pane beside this one', icon: 'split-horizontal', ex: 'vsplit' },
-  { id: 'split-down', title: 'Split editor down', description: 'Show the file in a second pane below this one', icon: 'split-vertical', ex: 'split' },
+  { id: 'split-right', title: 'Split editor right', description: 'Show the file in a second pane beside this one', icon: 'split-horizontal', ex: "lua if require('nvgui.wintabs').move(vim.api.nvim_get_current_buf(), 0, 0, 'right') == 'only' then vim.notify('Open a second file first') end" },
+  { id: 'split-down', title: 'Split editor down', description: 'Show the file in a second pane below this one', icon: 'split-vertical', ex: "lua if require('nvgui.wintabs').move(vim.api.nvim_get_current_buf(), 0, 0, 'bottom') == 'only' then vim.notify('Open a second file first') end" },
   { id: 'close-split', title: 'Close pane', description: 'Close the current pane', icon: 'close', ex: 'close' },
   { id: 'undo', title: 'Undo', description: 'Undo the last change', icon: 'discard', ex: 'undo' },
   { id: 'redo', title: 'Redo', description: 'Redo the change you undid', icon: 'redo', ex: 'redo' },
@@ -3262,33 +3266,26 @@ function renderMd(text, handlers) {
   return root;
 }
 
-registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', create(ctx) {
-  ctx.poll = 1500;
-  const SEND_ICON = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span class="cp-ctitle"></span><button class="cp-hist" title="Saved chats" aria-label="Chat history"><i class="codicon codicon-history"></i></button><button class="cp-clear" title="Start a new chat" aria-label="New chat"><i class="codicon codicon-add"></i></button></div>' +
-    '<div class="cp-msgs"></div><div class="cp-auth"></div><div class="cp-inbox"><textarea class="cp-q" rows="1" placeholder="Ask Copilot" autocapitalize="sentences"></textarea>' +
-    '<div class="cp-inbar"><button class="cp-ctx" title="Send the open file along with your question">+ Current file</button><button class="cp-ctx cp-model" title="Choose the model that answers">Model \u25be</button><button class="cp-send" title="Send">' + SEND_ICON + '</button></div></div></div></div>';
-  const $q = (s) => ctx.el.querySelector(s);
-  const acct = $q('.cp-acct'), msgs = $q('.cp-msgs'), auth = $q('.cp-auth'), q = $q('.cp-q'), send = $q('.cp-send'), ctxBtn = $q('.cp-ctx:not(.cp-model)'), modelBtn = $q('.cp-model');
-  let useFile = false;
-  let tools = {}, info = null, sigAcct = '', sigMsgs = '', busy = false;
+function installButton(tools, id, label, redraw) {
+  const t = tools[id] || {};
+  const wrap = el('div', 'cp-row');
+  if (t.state === 'running') wrap.append(el('div', 'act-d', 'Installing ' + esc(label) + '…'));
+  else {
+    const b = el('button', 'tbtn', t.state === 'failed' ? 'Retry install' : 'Install ' + label);
+    b.onclick = async () => { try { await api('/api/tools/install', { id }); } catch (e) { fail(e); } redraw(); };
+    wrap.append(b);
+  }
+  if (t.tail && t.tail.length && t.state !== 'ok') wrap.append(el('div', 'logt', esc(t.tail.join('\n'))));
+  return wrap;
+}
 
-  const installBtn = (id, label) => {
-    const t = tools[id] || {};
-    const wrap = el('div', 'cp-row');
-    if (t.state === 'running') wrap.append(el('div', 'act-d', 'Installing ' + esc(label) + '…'));
-    else {
-      const b = el('button', 'tbtn', t.state === 'failed' ? 'Retry install' : 'Install ' + label);
-      b.onclick = async () => { try { await api('/api/tools/install', { id }); } catch (e) { fail(e); } sigAcct = ''; ctx.draw(); };
-      wrap.append(b);
-    }
-    if (t.tail && t.tail.length && t.state !== 'ok') wrap.append(el('div', 'logt', esc(t.tail.join('\n'))));
-    return wrap;
-  };
-
-  const drawAcct = () => {
-    const i = info;
-    const key = JSON.stringify([i, Object.values(tools).map((t) => [t.state, t.installed, (t.tail || []).length])]);
+// The GitHub account and inline suggestion controls. They live on the Settings page, under Copilot.
+function mountCopilotAccount(acct, leave) {
+  let tools = {}, i = null, sigAcct = '', timer = 0;
+  const installBtn = (id, label) => installButton(tools, id, label, redraw);
+  const redraw = () => { sigAcct = ''; load(); };
+  const draw = () => {
+    const key = JSON.stringify([i, Object.values(tools).map((t) => [t.state, t.installed, (t.tail || []).length]), i && i.signin && i.signin.phase === 'starting' ? Date.now() >> 11 : 0]);
     if (key === sigAcct) return;
     sigAcct = key;
     acct.innerHTML = '';
@@ -3316,7 +3313,7 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       acct.append(empty('Copilot must download its helper program (about 30 MB, from <b>npmjs.org</b>) before it can run. Allow the download?'));
       const r = el('div', 'cp-row');
       const b = el('button', 'tbtn', 'Allow and download');
-      b.onclick = async () => { try { const x = await AI('allow_download'); if (x && x.error) toast(x.error); } catch (e) { fail(e); } sigAcct = ''; ctx.draw(); };
+      b.onclick = async () => { try { const x = await AI('allow_download'); if (x && x.error) toast(x.error); } catch (e) { fail(e); } redraw(); };
       r.append(b);
       acct.append(r);
       return;
@@ -3325,7 +3322,7 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       acct.append(empty('<span class="bad">The download failed: ' + esc(inst.error || i.error || 'unknown error') + '</span>'));
       const r = el('div', 'cp-row');
       const b = el('button', 'tbtn', 'Try download again');
-      b.onclick = async () => { await AI('retry_download'); sigAcct = ''; ctx.draw(); };
+      b.onclick = async () => { await AI('retry_download'); redraw(); };
       r.append(b);
       acct.append(r);
       return;
@@ -3335,7 +3332,7 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       acct.append(empty(ic('loading', 'modifier-spin') + ' Preparing the Copilot helper (' + esc(inst.state) + ')… This can take a few minutes on mobile data. Do not press Start over unless it has been stuck for more than five minutes.'));
       const r = el('div', 'cp-row');
       const b = el('button', 'tbtn', 'Start over');
-      b.onclick = async () => { await AI('retry_download'); sigAcct = ''; ctx.draw(); };
+      b.onclick = async () => { await AI('retry_download'); redraw(); };
       r.append(b);
       acct.append(r);
       return;
@@ -3344,12 +3341,12 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
     if (s.phase === 'done' || i.user) {
       const who = el('div', 'cp-who', '<span class="dot"></span><span>Signed in' + (i.user ? ' as <b>' + esc(i.user) + '</b>' : '') + '</span>');
       const o = el('button', 'lnk', 'Sign out');
-      o.onclick = async () => { await AI('signout'); sigAcct = ''; ctx.draw(); };
+      o.onclick = async () => { await AI('signout'); redraw(); };
       who.append(o);
       const on = i.enabled !== false;
       const sw = el('div', 'cp-sw' + (on ? ' on' : ''), '<span>Inline suggestions</span><span class="sw"></span>');
       sw.title = on ? 'Turn inline suggestions off' : 'Turn inline suggestions on';
-      sw.onclick = async () => { try { await AI('toggle', !on); } catch (e) { fail(e); } toast(on ? 'Inline suggestions off' : 'Inline suggestions on'); sigAcct = ''; ctx.draw(); };
+      sw.onclick = async () => { try { await AI('toggle', !on); } catch (e) { fail(e); } toast(on ? 'Inline suggestions off' : 'Inline suggestions on'); redraw(); };
       acct.append(who, sw);
     } else if (s.phase === 'waiting') {
       acct.append(empty('1. Copy the code. 2. Open GitHub and paste it. 3. Approve. This page updates by itself.'));
@@ -3362,7 +3359,7 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       const g = el('button', 'tbtn', 'Open GitHub');
       g.onclick = () => { copyText(s.code); if (window.Native && window.Native.openUrl) window.Native.openUrl(s.url); else window.open(s.url, '_blank'); };
       const x = el('button', 'tbtn', 'Cancel');
-      x.onclick = async () => { await AI('signin_cancel'); sigAcct = ''; ctx.draw(); };
+      x.onclick = async () => { await AI('signin_cancel'); redraw(); };
       r.append(c, g, x);
       acct.append(r);
       acct.append(empty(esc(s.url)));
@@ -3378,24 +3375,67 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
         const secs = Math.max(0, Math.round(Date.now() / 1000 - (s.at || Date.now() / 1000)));
         acct.append(empty(ic('loading', 'modifier-spin') + ' Contacting GitHub… ' + secs + ' s' + (secs > 15 ? '. This is taking long. The terminal sign-in below shows the same code and any error.' : '')));
         const x = el('button', 'tbtn', 'Cancel');
-        x.onclick = async () => { await AI('signin_cancel'); sigAcct = ''; ctx.draw(); };
+        x.onclick = async () => { await AI('signin_cancel'); redraw(); };
         r.append(x);
       } else {
         acct.append(empty('Not signed in. GitHub signs Copilot in with a code, there is no username and password step. Press the button, copy the code, and approve it on github.com.'));
         const b = el('button', 'tbtn', 'Sign in with GitHub');
-        b.onclick = async () => { toast('Contacting GitHub…'); try { await AI('signin'); } catch (e) { fail(e); } sigAcct = ''; ctx.draw(); };
+        b.onclick = async () => { toast('Contacting GitHub…'); try { await AI('signin'); } catch (e) { fail(e); } redraw(); };
         r.append(b);
       }
       const t = el('button', 'tbtn', 'Sign in using the terminal');
       t.onclick = async () => {
         try {
           const cmd = await AI('cli_command');
+          leave();
           if (execHooks.js.runInPanel) await execHooks.js.runInPanel(cmd); else toast('The terminal is not available');
         } catch (e) { fail(e); }
       };
       r.append(t);
       acct.append(r);
     }
+  };
+
+  async function load() {
+    try {
+      const r = await api('/api/tools');
+      tools = {}; for (const t of r.tools) tools[t.id] = t;
+      i = await AI('info');
+    } catch (e) { acct.innerHTML = ''; acct.append(empty(esc(e.message))); return; }
+    draw();
+  }
+  draw();
+  load().then(() => { if (i && i.installed && !i.user) AI('refresh'); });
+  timer = setInterval(() => { if (!acct.isConnected) clearInterval(timer); else load(); }, 1500);
+}
+
+registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', create(ctx) {
+  ctx.poll = 1500;
+  const SEND_ICON = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span class="cp-ctitle"></span><button class="cp-hist" title="Saved chats" aria-label="Chat history"><i class="codicon codicon-history"></i></button><button class="cp-clear" title="Start a new chat" aria-label="New chat"><i class="codicon codicon-add"></i></button></div>' +
+    '<div class="cp-msgs"></div><div class="cp-auth"></div><div class="cp-inbox"><textarea class="cp-q" rows="1" placeholder="Ask Copilot" autocapitalize="sentences"></textarea>' +
+    '<div class="cp-inbar"><button class="cp-ctx" title="Send the open file along with your question">+ Current file</button><button class="cp-ctx cp-model" title="Choose the model that answers">Model \u25be</button><button class="cp-send" title="Send">' + SEND_ICON + '</button></div></div></div></div>';
+  const $q = (s) => ctx.el.querySelector(s);
+  const acct = $q('.cp-acct'), msgs = $q('.cp-msgs'), auth = $q('.cp-auth'), q = $q('.cp-q'), send = $q('.cp-send'), ctxBtn = $q('.cp-ctx:not(.cp-model)'), modelBtn = $q('.cp-model');
+  let useFile = false;
+  let tools = {}, info = null, sigAcct = '', sigMsgs = '', busy = false;
+
+  const installBtn = (id, label) => installButton(tools, id, label, () => ctx.draw());
+
+  // The panel only points to Settings until Copilot is ready.
+  const drawAcct = () => {
+    const i = info;
+    const ready = i && i.installed && (i.user || (i.signin && i.signin.phase === 'done'));
+    const key = String(!!ready) + !!i;
+    if (key === sigAcct) return;
+    sigAcct = key;
+    acct.innerHTML = '';
+    if (ready || !i) return;
+    acct.append(empty(i.installed ? 'Sign in to use Copilot.' : 'Copilot is not installed yet.'));
+    const r = el('div', 'cp-row'), b = el('button', 'tbtn', 'Open Copilot settings');
+    b.onclick = () => { if (execHooks.js.copilotSettings) execHooks.js.copilotSettings(); };
+    r.append(b);
+    acct.append(r);
   };
 
   const copy = async (t) => toast((await writeClip(t)) ? 'Copied' : 'Could not copy');
@@ -3586,7 +3626,7 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
   };
 } });
 
-return { VIEWS, registerView, refreshGit, DBG_LUA, debugState };
+return { VIEWS, registerView, refreshGit, DBG_LUA, debugState, mountCopilotAccount };
 })();
 __mods["folderpicker"] = (function () {
 'use strict';
@@ -5038,15 +5078,8 @@ for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
 end
 return out
 `;
-const DROP_LUA = `
-local buf, win, zone = ...
-if win and win > 0 and vim.api.nvim_win_is_valid(win) then vim.api.nvim_set_current_win(win) end
-if zone == 'left' then vim.cmd('leftabove vsplit')
-elseif zone == 'right' then vim.cmd('rightbelow vsplit')
-elseif zone == 'top' then vim.cmd('leftabove split')
-elseif zone == 'bottom' then vim.cmd('rightbelow split') end
-vim.api.nvim_win_set_buf(0, buf)
-`;
+const DROP_LUA = "return require('nvgui.wintabs').move(...)";
+const ONLY_ONE = 'Open a second file first. A tab shows on one side only.';
 
 // Pure: which part of a rectangle the point is in. Returns 'left', 'right', 'top', 'bottom' (within 28% of that edge) or 'center'.
 function zoneAt(fx, fy) {
@@ -5069,6 +5102,12 @@ let justDragged = 0;
 const tabDragJustEnded = () => Date.now() - justDragged < 400;
 
 // env: { stage, metrics: () => ({ cw, ch }), onDone: () => void, toast }
+// Split Right / Split Down: the current tab moves to the new side.
+async function splitTab(zone, toast) {
+  const r = await lua("return require('nvgui.wintabs').move(vim.api.nvim_get_current_buf(), 0, 0, ...)", [zone]);
+  if (r === 'only') toast(ONLY_ONE);
+}
+
 function attachTabDrag(tab, buf, env) {
   let timer = 0, armed = false, moved = false, touching = false, start = null, ghost = null, hint = null, wins = [], target = null;
 
@@ -5108,7 +5147,7 @@ function attachTabDrag(tab, buf, env) {
     ghost = hint = null;
     if (was) {
       justDragged = Date.now();
-      if (drop && t) lua(DROP_LUA, [buf, t.win, t.zone]).then(() => env.onDone && env.onDone()).catch((e) => env.toast(e.message || String(e)));
+      if (drop && t) lua(DROP_LUA, [buf, env.win || 0, t.win, t.zone]).then((r) => { if (r === 'only') env.toast(ONLY_ONE); if (env.onDone) env.onDone(); }).catch((e) => env.toast(e.message || String(e)));
     }
     start = null;
   }
@@ -5157,7 +5196,7 @@ function attachTabDrag(tab, buf, env) {
   });
 }
 
-return { zoneAt, zoneRect, tabDragJustEnded, attachTabDrag };
+return { ONLY_ONE, zoneAt, zoneRect, tabDragJustEnded, splitTab, attachTabDrag };
 })();
 __mods["ui"] = (function () {
 'use strict';
@@ -5171,7 +5210,7 @@ const { MENUS } = __mods["menus"];
 const { ACTIONS } = __mods["actions"];
 const { createHandlers, runInPanel } = __mods["handlers"];
 const { createWorkbench } = __mods["workbench"];
-const { VIEWS, refreshGit } = __mods["views"];
+const { VIEWS, refreshGit, mountCopilotAccount } = __mods["views"];
 const { PANELS } = __mods["panels"];
 const { preview, syncPreviews } = __mods["editorpreview"];
 const { THEMES, applyTheme, syntaxColors, previewColors, SYNTAX_LABELS } = __mods["themes"];
@@ -5181,7 +5220,7 @@ const { $, esc, ic, btn, el, toast, fail, dialog, popupMenu, closePopup } = __mo
 const { S, bus } = __mods["state"];
 const { runSpec, execHooks, GOTO_LUA } = __mods["exec"];
 const { createOverview } = __mods["overview"];
-const { attachTabDrag, tabDragJustEnded } = __mods["tabdrag"];
+const { attachTabDrag, tabDragJustEnded, splitTab } = __mods["tabdrag"];
 
 const VERSION = '0.5.15';
 const store = {
@@ -5242,6 +5281,8 @@ handlers = createHandlers({
   restartEditor: async () => { try { await api('/api/restart', {}); toast('Restarting the editor...'); } catch (e) { fail(e); } },
 });
 handlers.preview = (mode) => preview(mode);
+handlers.splitTab = (zone) => splitTab(zone, toast).then(pollStatus).catch(fail);
+handlers.copilotSettings = () => openSettings('Copilot');
 execHooks.js = handlers;
 for (const c of COMMANDS) {
   const run = c.js ? () => { const h = handlers[c.js]; if (!h) return toast('Not available yet'); return h(c.arg); } : () => runSpec(c);
@@ -5406,12 +5447,18 @@ function renderWinTabs(wins) {
   document.body.classList.toggle('wsplit', split);
   if (sig === wtSig) return;
   wtSig = sig;
+  const actions = $('tab-actions');
+  $('tabs-row').append(actions); // take it out before the split bars are rebuilt
   layer.innerHTML = '';
   if (!split) { renderTabs(); return; }
+  // The top bar furthest to the right holds the editor's action buttons.
+  const top = wins.reduce((a, b) => (b[1] < a[1] || (b[1] === a[1] && b[2] > a[2]) ? b : a))[0];
   const m = gridMetrics();
   for (const [win, row, col, width, , cur, tabs, focused] of wins) {
     const bar = el('div', 'wtbar' + (focused ? ' focus' : ''));
     Object.assign(bar.style, { left: col * m.cw + 'px', top: row * m.ch + 'px', width: width * m.cw + 'px', height: m.ch + 'px' });
+    const strip = el('div', 'wtscroll');
+    bar.append(strip);
     for (const [id, name, mod] of tabs) {
       const active = id === cur;
       const t = el('div', 'tab wt' + (active ? ' active' : ''), '<span>' + esc(baseName(name) || '[No Name]') + '</span>' + (mod ? '<i class="dot"></i>' : '<span class="x">' + ic('close') + '</span>'));
@@ -5423,9 +5470,10 @@ function renderWinTabs(wins) {
         } catch (err) { fail(err); }
         pollStatus();
       };
-      attachTabDrag(t, id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast, onMenu: (x, y) => tabMenu(x, y, id, win) });
-      bar.append(t);
+      attachTabDrag(t, id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast, win, onMenu: (x, y) => tabMenu(x, y, id, win) });
+      strip.append(t);
     }
+    if (win === top) bar.append(actions);
     for (const ev of ['touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel']) bar.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
     layer.append(bar);
   }
@@ -5640,12 +5688,12 @@ function swatches() {
   return row;
 }
 
-function openSettings() {
+function openSettings(start) {
   page.innerHTML = '';
   page.classList.add('show');
   const common = ['editor.fontSize', 'editor.fontFamily', 'editor.tabSize', 'editor.wordWrap', 'editor.lineNumbers', 'files.autoSave', 'workbench.colorTheme', 'workbench.sideBar.location', 'workbench.activityBar.location', 'window.menuBarVisibility', 'nvgui.syntaxPalette', 'nvgui.syntaxSaturation', 'nvgui.textThickness', 'nvgui.editorMode', 'nvgui.android.hideStatusBar'];
-  const cats = ['Commonly Used', ...new Set(DEFS.map((d) => d.cat))];
-  let cat = 'Commonly Used', q = '';
+  const cats = ['Commonly Used', 'Copilot', ...new Set(DEFS.map((d) => d.cat).filter((c) => c !== 'Copilot'))];
+  let cat = typeof start === 'string' ? start : 'Commonly Used', q = '';
   const nav = el('div', 'pnav'), content = el('div', 'pcontent');
   const control = (d) => {
     const v = get(d.key);
@@ -5664,6 +5712,11 @@ function openSettings() {
     if (q) { const w = q.toLowerCase().split(/\s+/); list = DEFS.filter((d) => w.every((x) => (d.key + ' ' + d.desc + ' ' + prettyKey(d.key)).toLowerCase().includes(x))); }
     else if (cat === 'Commonly Used') list = common.map((k) => settings.def(k));
     else list = DEFS.filter((d) => d.cat === cat);
+    if (q ? /copilot|account|sign|inline/i.test(q) : cat === 'Copilot') {
+      const host = el('div', 'cp-settings');
+      content.append(host);
+      mountCopilotAccount(host, () => page.classList.remove('show'));
+    }
     let sub = '';
     for (const d of list) {
       if (!q && cat !== 'Commonly Used' && d.sub !== sub) { sub = d.sub; content.append(el('div', 'sgrp', esc(sub))); }
@@ -5677,7 +5730,7 @@ function openSettings() {
       if (d.type === 'boolean') { const row = el('label', 'k'); row.append(c, el('span', '', 'Enabled')); it.append(row); } else it.append(c);
       content.append(it);
     }
-    if (!list.length) content.append(el('div', 'empty', 'No settings found.'));
+    if (!list.length && !content.childElementCount) content.append(el('div', 'empty', 'No settings found.'));
   }
   const { head, input: search } = pageHead('Settings', true, (v) => { q = v.trim(); draw(); }, [btn('json', 'Open Settings (JSON)', () => openJson('settings'))]);
   page.append(head);

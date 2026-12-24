@@ -575,33 +575,26 @@ function renderMd(text, handlers) {
   return root;
 }
 
-registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', create(ctx) {
-  ctx.poll = 1500;
-  const SEND_ICON = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span class="cp-ctitle"></span><button class="cp-hist" title="Saved chats" aria-label="Chat history"><i class="codicon codicon-history"></i></button><button class="cp-clear" title="Start a new chat" aria-label="New chat"><i class="codicon codicon-add"></i></button></div>' +
-    '<div class="cp-msgs"></div><div class="cp-auth"></div><div class="cp-inbox"><textarea class="cp-q" rows="1" placeholder="Ask Copilot" autocapitalize="sentences"></textarea>' +
-    '<div class="cp-inbar"><button class="cp-ctx" title="Send the open file along with your question">+ Current file</button><button class="cp-ctx cp-model" title="Choose the model that answers">Model \u25be</button><button class="cp-send" title="Send">' + SEND_ICON + '</button></div></div></div></div>';
-  const $q = (s) => ctx.el.querySelector(s);
-  const acct = $q('.cp-acct'), msgs = $q('.cp-msgs'), auth = $q('.cp-auth'), q = $q('.cp-q'), send = $q('.cp-send'), ctxBtn = $q('.cp-ctx:not(.cp-model)'), modelBtn = $q('.cp-model');
-  let useFile = false;
-  let tools = {}, info = null, sigAcct = '', sigMsgs = '', busy = false;
+function installButton(tools, id, label, redraw) {
+  const t = tools[id] || {};
+  const wrap = el('div', 'cp-row');
+  if (t.state === 'running') wrap.append(el('div', 'act-d', 'Installing ' + esc(label) + '…'));
+  else {
+    const b = el('button', 'tbtn', t.state === 'failed' ? 'Retry install' : 'Install ' + label);
+    b.onclick = async () => { try { await api('/api/tools/install', { id }); } catch (e) { fail(e); } redraw(); };
+    wrap.append(b);
+  }
+  if (t.tail && t.tail.length && t.state !== 'ok') wrap.append(el('div', 'logt', esc(t.tail.join('\n'))));
+  return wrap;
+}
 
-  const installBtn = (id, label) => {
-    const t = tools[id] || {};
-    const wrap = el('div', 'cp-row');
-    if (t.state === 'running') wrap.append(el('div', 'act-d', 'Installing ' + esc(label) + '…'));
-    else {
-      const b = el('button', 'tbtn', t.state === 'failed' ? 'Retry install' : 'Install ' + label);
-      b.onclick = async () => { try { await api('/api/tools/install', { id }); } catch (e) { fail(e); } sigAcct = ''; ctx.draw(); };
-      wrap.append(b);
-    }
-    if (t.tail && t.tail.length && t.state !== 'ok') wrap.append(el('div', 'logt', esc(t.tail.join('\n'))));
-    return wrap;
-  };
-
-  const drawAcct = () => {
-    const i = info;
-    const key = JSON.stringify([i, Object.values(tools).map((t) => [t.state, t.installed, (t.tail || []).length])]);
+// The GitHub account and inline suggestion controls. They live on the Settings page, under Copilot.
+export function mountCopilotAccount(acct, leave) {
+  let tools = {}, i = null, sigAcct = '', timer = 0;
+  const installBtn = (id, label) => installButton(tools, id, label, redraw);
+  const redraw = () => { sigAcct = ''; load(); };
+  const draw = () => {
+    const key = JSON.stringify([i, Object.values(tools).map((t) => [t.state, t.installed, (t.tail || []).length]), i && i.signin && i.signin.phase === 'starting' ? Date.now() >> 11 : 0]);
     if (key === sigAcct) return;
     sigAcct = key;
     acct.innerHTML = '';
@@ -629,7 +622,7 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       acct.append(empty('Copilot must download its helper program (about 30 MB, from <b>npmjs.org</b>) before it can run. Allow the download?'));
       const r = el('div', 'cp-row');
       const b = el('button', 'tbtn', 'Allow and download');
-      b.onclick = async () => { try { const x = await AI('allow_download'); if (x && x.error) toast(x.error); } catch (e) { fail(e); } sigAcct = ''; ctx.draw(); };
+      b.onclick = async () => { try { const x = await AI('allow_download'); if (x && x.error) toast(x.error); } catch (e) { fail(e); } redraw(); };
       r.append(b);
       acct.append(r);
       return;
@@ -638,7 +631,7 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       acct.append(empty('<span class="bad">The download failed: ' + esc(inst.error || i.error || 'unknown error') + '</span>'));
       const r = el('div', 'cp-row');
       const b = el('button', 'tbtn', 'Try download again');
-      b.onclick = async () => { await AI('retry_download'); sigAcct = ''; ctx.draw(); };
+      b.onclick = async () => { await AI('retry_download'); redraw(); };
       r.append(b);
       acct.append(r);
       return;
@@ -648,7 +641,7 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       acct.append(empty(ic('loading', 'modifier-spin') + ' Preparing the Copilot helper (' + esc(inst.state) + ')… This can take a few minutes on mobile data. Do not press Start over unless it has been stuck for more than five minutes.'));
       const r = el('div', 'cp-row');
       const b = el('button', 'tbtn', 'Start over');
-      b.onclick = async () => { await AI('retry_download'); sigAcct = ''; ctx.draw(); };
+      b.onclick = async () => { await AI('retry_download'); redraw(); };
       r.append(b);
       acct.append(r);
       return;
@@ -657,12 +650,12 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
     if (s.phase === 'done' || i.user) {
       const who = el('div', 'cp-who', '<span class="dot"></span><span>Signed in' + (i.user ? ' as <b>' + esc(i.user) + '</b>' : '') + '</span>');
       const o = el('button', 'lnk', 'Sign out');
-      o.onclick = async () => { await AI('signout'); sigAcct = ''; ctx.draw(); };
+      o.onclick = async () => { await AI('signout'); redraw(); };
       who.append(o);
       const on = i.enabled !== false;
       const sw = el('div', 'cp-sw' + (on ? ' on' : ''), '<span>Inline suggestions</span><span class="sw"></span>');
       sw.title = on ? 'Turn inline suggestions off' : 'Turn inline suggestions on';
-      sw.onclick = async () => { try { await AI('toggle', !on); } catch (e) { fail(e); } toast(on ? 'Inline suggestions off' : 'Inline suggestions on'); sigAcct = ''; ctx.draw(); };
+      sw.onclick = async () => { try { await AI('toggle', !on); } catch (e) { fail(e); } toast(on ? 'Inline suggestions off' : 'Inline suggestions on'); redraw(); };
       acct.append(who, sw);
     } else if (s.phase === 'waiting') {
       acct.append(empty('1. Copy the code. 2. Open GitHub and paste it. 3. Approve. This page updates by itself.'));
@@ -675,7 +668,7 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
       const g = el('button', 'tbtn', 'Open GitHub');
       g.onclick = () => { copyText(s.code); if (window.Native && window.Native.openUrl) window.Native.openUrl(s.url); else window.open(s.url, '_blank'); };
       const x = el('button', 'tbtn', 'Cancel');
-      x.onclick = async () => { await AI('signin_cancel'); sigAcct = ''; ctx.draw(); };
+      x.onclick = async () => { await AI('signin_cancel'); redraw(); };
       r.append(c, g, x);
       acct.append(r);
       acct.append(empty(esc(s.url)));
@@ -691,24 +684,67 @@ registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', c
         const secs = Math.max(0, Math.round(Date.now() / 1000 - (s.at || Date.now() / 1000)));
         acct.append(empty(ic('loading', 'modifier-spin') + ' Contacting GitHub… ' + secs + ' s' + (secs > 15 ? '. This is taking long. The terminal sign-in below shows the same code and any error.' : '')));
         const x = el('button', 'tbtn', 'Cancel');
-        x.onclick = async () => { await AI('signin_cancel'); sigAcct = ''; ctx.draw(); };
+        x.onclick = async () => { await AI('signin_cancel'); redraw(); };
         r.append(x);
       } else {
         acct.append(empty('Not signed in. GitHub signs Copilot in with a code, there is no username and password step. Press the button, copy the code, and approve it on github.com.'));
         const b = el('button', 'tbtn', 'Sign in with GitHub');
-        b.onclick = async () => { toast('Contacting GitHub…'); try { await AI('signin'); } catch (e) { fail(e); } sigAcct = ''; ctx.draw(); };
+        b.onclick = async () => { toast('Contacting GitHub…'); try { await AI('signin'); } catch (e) { fail(e); } redraw(); };
         r.append(b);
       }
       const t = el('button', 'tbtn', 'Sign in using the terminal');
       t.onclick = async () => {
         try {
           const cmd = await AI('cli_command');
+          leave();
           if (execHooks.js.runInPanel) await execHooks.js.runInPanel(cmd); else toast('The terminal is not available');
         } catch (e) { fail(e); }
       };
       r.append(t);
       acct.append(r);
     }
+  };
+
+  async function load() {
+    try {
+      const r = await api('/api/tools');
+      tools = {}; for (const t of r.tools) tools[t.id] = t;
+      i = await AI('info');
+    } catch (e) { acct.innerHTML = ''; acct.append(empty(esc(e.message))); return; }
+    draw();
+  }
+  draw();
+  load().then(() => { if (i && i.installed && !i.user) AI('refresh'); });
+  timer = setInterval(() => { if (!acct.isConnected) clearInterval(timer); else load(); }, 1500);
+}
+
+registerView({ id: 'copilot', title: 'Copilot', icon: 'copilot', kind: 'side', create(ctx) {
+  ctx.poll = 1500;
+  const SEND_ICON = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  ctx.el.innerHTML = '<div class="cp"><div class="cp-acct"></div><div class="cp-chat"><div class="sec"><span>Chat</span><span class="cp-ctitle"></span><button class="cp-hist" title="Saved chats" aria-label="Chat history"><i class="codicon codicon-history"></i></button><button class="cp-clear" title="Start a new chat" aria-label="New chat"><i class="codicon codicon-add"></i></button></div>' +
+    '<div class="cp-msgs"></div><div class="cp-auth"></div><div class="cp-inbox"><textarea class="cp-q" rows="1" placeholder="Ask Copilot" autocapitalize="sentences"></textarea>' +
+    '<div class="cp-inbar"><button class="cp-ctx" title="Send the open file along with your question">+ Current file</button><button class="cp-ctx cp-model" title="Choose the model that answers">Model \u25be</button><button class="cp-send" title="Send">' + SEND_ICON + '</button></div></div></div></div>';
+  const $q = (s) => ctx.el.querySelector(s);
+  const acct = $q('.cp-acct'), msgs = $q('.cp-msgs'), auth = $q('.cp-auth'), q = $q('.cp-q'), send = $q('.cp-send'), ctxBtn = $q('.cp-ctx:not(.cp-model)'), modelBtn = $q('.cp-model');
+  let useFile = false;
+  let tools = {}, info = null, sigAcct = '', sigMsgs = '', busy = false;
+
+  const installBtn = (id, label) => installButton(tools, id, label, () => ctx.draw());
+
+  // The panel only points to Settings until Copilot is ready.
+  const drawAcct = () => {
+    const i = info;
+    const ready = i && i.installed && (i.user || (i.signin && i.signin.phase === 'done'));
+    const key = String(!!ready) + !!i;
+    if (key === sigAcct) return;
+    sigAcct = key;
+    acct.innerHTML = '';
+    if (ready || !i) return;
+    acct.append(empty(i.installed ? 'Sign in to use Copilot.' : 'Copilot is not installed yet.'));
+    const r = el('div', 'cp-row'), b = el('button', 'tbtn', 'Open Copilot settings');
+    b.onclick = () => { if (execHooks.js.copilotSettings) execHooks.js.copilotSettings(); };
+    r.append(b);
+    acct.append(r);
   };
 
   const copy = async (t) => toast((await writeClip(t)) ? 'Copied' : 'Could not copy');

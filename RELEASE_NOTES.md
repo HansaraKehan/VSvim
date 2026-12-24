@@ -1,3 +1,14 @@
+## What's new in 0.5.19
+
+- **A split tab shows on one side only.** Dragging a tab to a side, or using **Split Right** or **Split Down**, now moves it there instead of leaving a copy behind. With only one file open there is nothing to leave on the other side, so the app asks you to open a second file first. **Open Preview to the Side** works with one file as before.
+
+## What's new in 0.5.18
+
+- **Copilot account moved to Settings.** Sign in, sign out and the inline suggestions switch are now under **Settings → Copilot**. The Copilot panel holds only the chat, with a shortcut to Settings until you are signed in.
+- **Fixed:** split view showed an extra empty tab row and path bar above the tabs.
+- **Fixed:** the preview, run, split and more icons moved to the left in split view. They now stay at the top right.
+- **Fixed:** the editor's scroll bar drew over the split tab bars.
+
 ## What's new in 0.5.17
 
 - **Preview as an editor window.** Press and hold (or right-click) a code tab and choose **Open Preview** or **Open Preview to the Side**, or tap the preview icon at the top right. It splits, resizes and closes like any code window and updates as you type.

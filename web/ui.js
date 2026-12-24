@@ -8,7 +8,7 @@ import { MENUS } from './menus.js';
 import { ACTIONS } from './actions.js';
 import { createHandlers, runInPanel } from './handlers.js';
 import { createWorkbench } from './workbench.js';
-import { VIEWS, refreshGit } from './views.js';
+import { VIEWS, refreshGit, mountCopilotAccount } from './views.js';
 import { PANELS } from './panels.js';
 import { preview, syncPreviews } from './editorpreview.js';
 import { THEMES, applyTheme, syntaxColors, previewColors, SYNTAX_LABELS } from './themes.js';
@@ -18,7 +18,7 @@ import { $, esc, ic, btn, el, toast, fail, dialog, popupMenu, closePopup } from 
 import { S, bus } from './state.js';
 import { runSpec, execHooks, GOTO_LUA } from './exec.js';
 import { createOverview } from './overview.js';
-import { attachTabDrag, tabDragJustEnded } from './tabdrag.js';
+import { attachTabDrag, tabDragJustEnded, splitTab } from './tabdrag.js';
 
 const VERSION = '0.5.15';
 const store = {
@@ -79,6 +79,8 @@ handlers = createHandlers({
   restartEditor: async () => { try { await api('/api/restart', {}); toast('Restarting the editor...'); } catch (e) { fail(e); } },
 });
 handlers.preview = (mode) => preview(mode);
+handlers.splitTab = (zone) => splitTab(zone, toast).then(pollStatus).catch(fail);
+handlers.copilotSettings = () => openSettings('Copilot');
 execHooks.js = handlers;
 for (const c of COMMANDS) {
   const run = c.js ? () => { const h = handlers[c.js]; if (!h) return toast('Not available yet'); return h(c.arg); } : () => runSpec(c);
@@ -243,12 +245,18 @@ function renderWinTabs(wins) {
   document.body.classList.toggle('wsplit', split);
   if (sig === wtSig) return;
   wtSig = sig;
+  const actions = $('tab-actions');
+  $('tabs-row').append(actions); // take it out before the split bars are rebuilt
   layer.innerHTML = '';
   if (!split) { renderTabs(); return; }
+  // The top bar furthest to the right holds the editor's action buttons.
+  const top = wins.reduce((a, b) => (b[1] < a[1] || (b[1] === a[1] && b[2] > a[2]) ? b : a))[0];
   const m = gridMetrics();
   for (const [win, row, col, width, , cur, tabs, focused] of wins) {
     const bar = el('div', 'wtbar' + (focused ? ' focus' : ''));
     Object.assign(bar.style, { left: col * m.cw + 'px', top: row * m.ch + 'px', width: width * m.cw + 'px', height: m.ch + 'px' });
+    const strip = el('div', 'wtscroll');
+    bar.append(strip);
     for (const [id, name, mod] of tabs) {
       const active = id === cur;
       const t = el('div', 'tab wt' + (active ? ' active' : ''), '<span>' + esc(baseName(name) || '[No Name]') + '</span>' + (mod ? '<i class="dot"></i>' : '<span class="x">' + ic('close') + '</span>'));
@@ -260,9 +268,10 @@ function renderWinTabs(wins) {
         } catch (err) { fail(err); }
         pollStatus();
       };
-      attachTabDrag(t, id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast, onMenu: (x, y) => tabMenu(x, y, id, win) });
-      bar.append(t);
+      attachTabDrag(t, id, { stage: $('stage'), metrics: gridMetrics, onDone: () => pollStatus(), toast, win, onMenu: (x, y) => tabMenu(x, y, id, win) });
+      strip.append(t);
     }
+    if (win === top) bar.append(actions);
     for (const ev of ['touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel']) bar.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
     layer.append(bar);
   }
@@ -477,12 +486,12 @@ function swatches() {
   return row;
 }
 
-function openSettings() {
+function openSettings(start) {
   page.innerHTML = '';
   page.classList.add('show');
   const common = ['editor.fontSize', 'editor.fontFamily', 'editor.tabSize', 'editor.wordWrap', 'editor.lineNumbers', 'files.autoSave', 'workbench.colorTheme', 'workbench.sideBar.location', 'workbench.activityBar.location', 'window.menuBarVisibility', 'nvgui.syntaxPalette', 'nvgui.syntaxSaturation', 'nvgui.textThickness', 'nvgui.editorMode', 'nvgui.android.hideStatusBar'];
-  const cats = ['Commonly Used', ...new Set(DEFS.map((d) => d.cat))];
-  let cat = 'Commonly Used', q = '';
+  const cats = ['Commonly Used', 'Copilot', ...new Set(DEFS.map((d) => d.cat).filter((c) => c !== 'Copilot'))];
+  let cat = typeof start === 'string' ? start : 'Commonly Used', q = '';
   const nav = el('div', 'pnav'), content = el('div', 'pcontent');
   const control = (d) => {
     const v = get(d.key);
@@ -501,6 +510,11 @@ function openSettings() {
     if (q) { const w = q.toLowerCase().split(/\s+/); list = DEFS.filter((d) => w.every((x) => (d.key + ' ' + d.desc + ' ' + prettyKey(d.key)).toLowerCase().includes(x))); }
     else if (cat === 'Commonly Used') list = common.map((k) => settings.def(k));
     else list = DEFS.filter((d) => d.cat === cat);
+    if (q ? /copilot|account|sign|inline/i.test(q) : cat === 'Copilot') {
+      const host = el('div', 'cp-settings');
+      content.append(host);
+      mountCopilotAccount(host, () => page.classList.remove('show'));
+    }
     let sub = '';
     for (const d of list) {
       if (!q && cat !== 'Commonly Used' && d.sub !== sub) { sub = d.sub; content.append(el('div', 'sgrp', esc(sub))); }
@@ -514,7 +528,7 @@ function openSettings() {
       if (d.type === 'boolean') { const row = el('label', 'k'); row.append(c, el('span', '', 'Enabled')); it.append(row); } else it.append(c);
       content.append(it);
     }
-    if (!list.length) content.append(el('div', 'empty', 'No settings found.'));
+    if (!list.length && !content.childElementCount) content.append(el('div', 'empty', 'No settings found.'));
   }
   const { head, input: search } = pageHead('Settings', true, (v) => { q = v.trim(); draw(); }, [btn('json', 'Open Settings (JSON)', () => openJson('settings'))]);
   page.append(head);
