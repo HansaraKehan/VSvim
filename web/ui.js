@@ -11,6 +11,7 @@ import { createWorkbench } from './workbench.js';
 import { VIEWS, refreshGit, mountCopilotAccount } from './views.js';
 import { PANELS } from './panels.js';
 import { preview, syncPreviews } from './editorpreview.js';
+import { renderSplitters } from './splitters.js';
 import { THEMES, applyTheme, syntaxColors, previewColors, SYNTAX_LABELS } from './themes.js';
 import { nvimOptions, gridOptions, menuBarMode, sideDocks, nvimTheme } from './apply.js';
 import { tabsFrom, baseName, fuzzy, prettyKey, languageName, crumbs } from './logic.js';
@@ -80,7 +81,7 @@ handlers = createHandlers({
 });
 handlers.preview = (mode) => preview(mode);
 handlers.splitTab = (zone) => splitTab(zone, toast).then(pollStatus).catch(fail);
-handlers.copilotSettings = () => openSettings('Copilot');
+handlers.copilotSettings = () => openCopilotSettings();
 handlers.chatHistory = () => openChatHistory();
 execHooks.js = handlers;
 for (const c of COMMANDS) {
@@ -291,6 +292,7 @@ async function pollStatus() {
     const wins = await lua("return require('nvgui.wintabs').info()").catch(() => []);
     renderWinTabs(Array.isArray(wins) ? wins : []);
     syncPreviews(gridMetrics);
+    renderSplitters(Array.isArray(wins) ? wins : [], { metrics: gridMetrics, onMove: () => pollStatus() });
     if (before !== S.st.mod + '|' + S.st.name && !document.body.classList.contains('wsplit')) renderTabs();
   } catch (e) { /* editor busy or a prompt is open */ }
   polling = false;
@@ -487,12 +489,12 @@ function swatches() {
   return row;
 }
 
-function openSettings(start) {
+function openSettings() {
   page.innerHTML = '';
   page.classList.add('show');
   const common = ['editor.fontSize', 'editor.fontFamily', 'editor.tabSize', 'editor.wordWrap', 'editor.lineNumbers', 'files.autoSave', 'workbench.colorTheme', 'workbench.sideBar.location', 'workbench.activityBar.location', 'window.menuBarVisibility', 'nvgui.syntaxPalette', 'nvgui.syntaxSaturation', 'nvgui.textThickness', 'nvgui.editorMode', 'nvgui.android.hideStatusBar'];
-  const cats = ['Commonly Used', 'Copilot', ...new Set(DEFS.map((d) => d.cat).filter((c) => c !== 'Copilot'))];
-  let cat = typeof start === 'string' ? start : 'Commonly Used', q = '';
+  const cats = ['Commonly Used', ...new Set(DEFS.map((d) => d.cat))];
+  let cat = 'Commonly Used', q = '';
   const nav = el('div', 'pnav'), content = el('div', 'pcontent');
   const control = (d) => {
     const v = get(d.key);
@@ -511,11 +513,6 @@ function openSettings(start) {
     if (q) { const w = q.toLowerCase().split(/\s+/); list = DEFS.filter((d) => w.every((x) => (d.key + ' ' + d.desc + ' ' + prettyKey(d.key)).toLowerCase().includes(x))); }
     else if (cat === 'Commonly Used') list = common.map((k) => settings.def(k));
     else list = DEFS.filter((d) => d.cat === cat);
-    if (q ? /copilot|account|sign|inline/i.test(q) : cat === 'Copilot') {
-      const host = el('div', 'cp-settings');
-      content.append(host);
-      mountCopilotAccount(host, () => page.classList.remove('show'));
-    }
     let sub = '';
     for (const d of list) {
       if (!q && cat !== 'Commonly Used' && d.sub !== sub) { sub = d.sub; content.append(el('div', 'sgrp', esc(sub))); }
@@ -529,7 +526,7 @@ function openSettings(start) {
       if (d.type === 'boolean') { const row = el('label', 'k'); row.append(c, el('span', '', 'Enabled')); it.append(row); } else it.append(c);
       content.append(it);
     }
-    if (!list.length && !content.childElementCount) content.append(el('div', 'empty', 'No settings found.'));
+    if (!list.length) content.append(el('div', 'empty', 'No settings found.'));
   }
   const { head, input: search } = pageHead('Settings', true, (v) => { q = v.trim(); draw(); }, [btn('json', 'Open Settings (JSON)', () => openJson('settings'))]);
   page.append(head);
@@ -579,6 +576,17 @@ async function openChatHistory() {
   page.append(head, body);
   content.append(el('div', 'empty', 'Loading…'));
   await load();
+}
+
+function openCopilotSettings() {
+  page.innerHTML = '';
+  page.classList.add('show');
+  const { head } = pageHead('Copilot settings', false);
+  const content = el('div', 'pcontent'), host = el('div', 'cp-settings'), body = el('div', 'pbody');
+  content.append(host);
+  body.append(content);
+  page.append(head, body);
+  mountCopilotAccount(host, () => page.classList.remove('show'));
 }
 
 function openJson(kind) {

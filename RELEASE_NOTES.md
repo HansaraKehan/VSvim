@@ -1,3 +1,8 @@
+## What's new in 0.5.21
+
+- **Resize split windows.** Drag the small grip on the divider between two windows, side by side or stacked.
+- **Copilot has its own settings page.** It is no longer part of the app's Settings. Open it with the gear in the Copilot panel.
+
 ## What's new in 0.5.20
 
 - **No file path strip between splits.** When windows are stacked, only a thin divider separates them.

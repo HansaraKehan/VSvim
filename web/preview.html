@@ -277,6 +277,14 @@ body.wsplit #tabs-row,body.wsplit #crumbs{display:none}#wtabs{z-index:5}
 .cp-settings{max-width:560px}.cp-settings .cp-who,.cp-settings .cp-sw{font-size:13px;padding:8px 0}
 .hrow{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--border)}.hrow.on{background:var(--hover)}.hrow>button{flex:none;min-width:34px;min-height:34px}
 .hrow>button.hmain{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;padding:10px 8px;text-align:left}.hmain span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hmain small{color:var(--muted)}
+/* Handles for resizing split windows */
+#splitters{position:absolute;inset:0;pointer-events:none;z-index:6}
+#stage .splitter{position:absolute;pointer-events:auto;touch-action:none}.splitter.v{cursor:col-resize}.splitter.h{cursor:row-resize}
+.splitter::after{content:"";position:absolute;background:var(--accent);opacity:0;border-radius:2px}
+.splitter.v::after{left:10px;top:0;bottom:0;width:2px}.splitter.h::after{left:0;right:0;top:calc(50% - 1px);height:2px}
+.splitter.h::before,.splitter.v::before{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--muted);opacity:.55;border-radius:2px}
+.splitter.h::before{width:36px;height:4px}.splitter.v::before{width:4px;height:36px}
+.splitter.drag::after,.splitter:hover::after{opacity:1}
 </style>
 </head>
 <body>
@@ -297,7 +305,7 @@ body.wsplit #tabs-row,body.wsplit #crumbs{display:none}#wtabs{z-index:5}
         <div id="editor-area">
           <div id="tabs-row"><div id="tabs"></div><div id="tab-actions"></div></div>
           <div id="crumbs"></div>
-          <div id="stage"><canvas id="c"></canvas><div id="wtabs"></div><div id="pvlayer"></div></div>
+          <div id="stage"><canvas id="c"></canvas><div id="wtabs"></div><div id="pvlayer"></div><div id="splitters"></div></div>
         </div>
         <section class="dock dock-bottom" id="dock-bottom" hidden></section>
       </div>
@@ -3281,7 +3289,7 @@ function installButton(tools, id, label, redraw) {
   return wrap;
 }
 
-// The GitHub account and inline suggestion controls. They live on the Settings page, under Copilot.
+// The GitHub account and inline suggestion controls, shown on the Copilot settings page.
 function mountCopilotAccount(acct, leave) {
   let tools = {}, i = null, sigAcct = '', timer = 0;
   const installBtn = (id, label) => installButton(tools, id, label, redraw);
@@ -4926,6 +4934,81 @@ async function syncPreviews(metrics) {
 
 return { preview, syncPreviews };
 })();
+__mods["splitters"] = (function () {
+'use strict';
+// Drag handles on the dividers between split windows. Neovim does the resizing.
+const { lua } = __mods["rpc"];
+const { el, $ } = __mods["util"];
+
+let dragging = false, sig = '';
+const MOVE = 'local win, n, side = ... if not vim.api.nvim_win_is_valid(win) then return false end ' +
+  'if side then vim.fn.win_move_separator(win, n) else vim.fn.win_move_statusline(win, n) end return true';
+
+// wins: the list from nvgui.wintabs.info(). env: { metrics: () => ({ cw, ch }), onMove: () => void }
+function renderSplitters(wins, env) {
+  const layer = $('splitters');
+  if (dragging) return; // the handle under the finger must not be replaced
+  const m = env.metrics();
+  const next = JSON.stringify([wins.map((w) => w.slice(0, 5)), m.cw, m.ch]);
+  if (next === sig) return;
+  sig = next;
+  layer.innerHTML = '';
+  if (wins.length < 2) return;
+  for (const [win, row, col, width, height] of wins) {
+    // A window starting just past this one's right edge: there is a divider to the side.
+    if (wins.some((o) => o[2] === col + width + 1 && o[1] < row + height && o[1] + o[4] > row)) {
+      handle('v', win, { left: (col + width + 0.5) * m.cw - 11 + 'px', top: row * m.ch + 'px', width: '22px', height: height * m.ch + 'px' }, env);
+    }
+    // A window starting below: the divider is the row just above it.
+    const below = wins.filter((o) => o[1] > row && o[2] < col + width && o[2] + o[3] > col).map((o) => o[1]);
+    if (below.length) {
+      const y = Math.min(...below) - 1;
+      handle('h', win, { left: col * m.cw + 'px', top: y * m.ch + 'px', width: width * m.cw + 'px', height: m.ch + 'px' }, env);
+    }
+  }
+}
+
+function handle(kind, win, style, env) {
+  const h = el('div', 'splitter ' + kind);
+  Object.assign(h.style, style);
+  for (const ev of ['touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel']) h.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
+  h.onpointerdown = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    h.setPointerCapture(e.pointerId);
+    h.classList.add('drag');
+    dragging = true;
+    const m = env.metrics(), side = kind === 'v', size = side ? m.cw : m.ch;
+    const from = side ? e.clientX : e.clientY, base = parseFloat(side ? h.style.left : h.style.top);
+    let want = 0, done = 0, busy = false, over = false;
+    const finish = () => { if (over && !busy && want === done) { dragging = false; sig = ''; env.onMove(); } };
+    const apply = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        while (want !== done) {
+          const n = want - done;
+          done = want;
+          await lua(MOVE, [win, n, side]);
+          env.onMove();
+        }
+      } catch (err) { /* editor busy: the next drag tries again */ done = want; }
+      busy = false;
+      finish();
+    };
+    h.onpointermove = (ev) => {
+      const d = (side ? ev.clientX : ev.clientY) - from;
+      h.style[side ? 'left' : 'top'] = base + d + 'px';
+      want = Math.round(d / size);
+      apply();
+    };
+    h.onpointerup = h.onpointercancel = () => { h.onpointermove = null; over = true; h.classList.remove('drag'); finish(); };
+  };
+  $('splitters').append(h);
+}
+
+return { renderSplitters };
+})();
 __mods["overview"] = (function () {
 'use strict';
 // The position bar on the right edge of the editor, like VS Code's scrollbar with its overview ruler:
@@ -5186,6 +5269,7 @@ const { createWorkbench } = __mods["workbench"];
 const { VIEWS, refreshGit, mountCopilotAccount } = __mods["views"];
 const { PANELS } = __mods["panels"];
 const { preview, syncPreviews } = __mods["editorpreview"];
+const { renderSplitters } = __mods["splitters"];
 const { THEMES, applyTheme, syntaxColors, previewColors, SYNTAX_LABELS } = __mods["themes"];
 const { nvimOptions, gridOptions, menuBarMode, sideDocks, nvimTheme } = __mods["apply"];
 const { tabsFrom, baseName, fuzzy, prettyKey, languageName, crumbs } = __mods["logic"];
@@ -5255,7 +5339,7 @@ handlers = createHandlers({
 });
 handlers.preview = (mode) => preview(mode);
 handlers.splitTab = (zone) => splitTab(zone, toast).then(pollStatus).catch(fail);
-handlers.copilotSettings = () => openSettings('Copilot');
+handlers.copilotSettings = () => openCopilotSettings();
 handlers.chatHistory = () => openChatHistory();
 execHooks.js = handlers;
 for (const c of COMMANDS) {
@@ -5466,6 +5550,7 @@ async function pollStatus() {
     const wins = await lua("return require('nvgui.wintabs').info()").catch(() => []);
     renderWinTabs(Array.isArray(wins) ? wins : []);
     syncPreviews(gridMetrics);
+    renderSplitters(Array.isArray(wins) ? wins : [], { metrics: gridMetrics, onMove: () => pollStatus() });
     if (before !== S.st.mod + '|' + S.st.name && !document.body.classList.contains('wsplit')) renderTabs();
   } catch (e) { /* editor busy or a prompt is open */ }
   polling = false;
@@ -5662,12 +5747,12 @@ function swatches() {
   return row;
 }
 
-function openSettings(start) {
+function openSettings() {
   page.innerHTML = '';
   page.classList.add('show');
   const common = ['editor.fontSize', 'editor.fontFamily', 'editor.tabSize', 'editor.wordWrap', 'editor.lineNumbers', 'files.autoSave', 'workbench.colorTheme', 'workbench.sideBar.location', 'workbench.activityBar.location', 'window.menuBarVisibility', 'nvgui.syntaxPalette', 'nvgui.syntaxSaturation', 'nvgui.textThickness', 'nvgui.editorMode', 'nvgui.android.hideStatusBar'];
-  const cats = ['Commonly Used', 'Copilot', ...new Set(DEFS.map((d) => d.cat).filter((c) => c !== 'Copilot'))];
-  let cat = typeof start === 'string' ? start : 'Commonly Used', q = '';
+  const cats = ['Commonly Used', ...new Set(DEFS.map((d) => d.cat))];
+  let cat = 'Commonly Used', q = '';
   const nav = el('div', 'pnav'), content = el('div', 'pcontent');
   const control = (d) => {
     const v = get(d.key);
@@ -5686,11 +5771,6 @@ function openSettings(start) {
     if (q) { const w = q.toLowerCase().split(/\s+/); list = DEFS.filter((d) => w.every((x) => (d.key + ' ' + d.desc + ' ' + prettyKey(d.key)).toLowerCase().includes(x))); }
     else if (cat === 'Commonly Used') list = common.map((k) => settings.def(k));
     else list = DEFS.filter((d) => d.cat === cat);
-    if (q ? /copilot|account|sign|inline/i.test(q) : cat === 'Copilot') {
-      const host = el('div', 'cp-settings');
-      content.append(host);
-      mountCopilotAccount(host, () => page.classList.remove('show'));
-    }
     let sub = '';
     for (const d of list) {
       if (!q && cat !== 'Commonly Used' && d.sub !== sub) { sub = d.sub; content.append(el('div', 'sgrp', esc(sub))); }
@@ -5704,7 +5784,7 @@ function openSettings(start) {
       if (d.type === 'boolean') { const row = el('label', 'k'); row.append(c, el('span', '', 'Enabled')); it.append(row); } else it.append(c);
       content.append(it);
     }
-    if (!list.length && !content.childElementCount) content.append(el('div', 'empty', 'No settings found.'));
+    if (!list.length) content.append(el('div', 'empty', 'No settings found.'));
   }
   const { head, input: search } = pageHead('Settings', true, (v) => { q = v.trim(); draw(); }, [btn('json', 'Open Settings (JSON)', () => openJson('settings'))]);
   page.append(head);
@@ -5754,6 +5834,17 @@ async function openChatHistory() {
   page.append(head, body);
   content.append(el('div', 'empty', 'Loading…'));
   await load();
+}
+
+function openCopilotSettings() {
+  page.innerHTML = '';
+  page.classList.add('show');
+  const { head } = pageHead('Copilot settings', false);
+  const content = el('div', 'pcontent'), host = el('div', 'cp-settings'), body = el('div', 'pbody');
+  content.append(host);
+  body.append(content);
+  page.append(head, body);
+  mountCopilotAccount(host, () => page.classList.remove('show'));
 }
 
 function openJson(kind) {

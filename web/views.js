@@ -588,7 +588,7 @@ function installButton(tools, id, label, redraw) {
   return wrap;
 }
 
-// The GitHub account and inline suggestion controls. They live on the Settings page, under Copilot.
+// The GitHub account and inline suggestion controls, shown on the Copilot settings page.
 export function mountCopilotAccount(acct, leave) {
   let tools = {}, i = null, sigAcct = '', timer = 0;
   const installBtn = (id, label) => installButton(tools, id, label, redraw);

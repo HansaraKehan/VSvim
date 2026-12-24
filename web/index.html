@@ -278,6 +278,14 @@ body.wsplit #tabs-row,body.wsplit #crumbs{display:none}#wtabs{z-index:5}
 .cp-settings{max-width:560px}.cp-settings .cp-who,.cp-settings .cp-sw{font-size:13px;padding:8px 0}
 .hrow{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--border)}.hrow.on{background:var(--hover)}.hrow>button{flex:none;min-width:34px;min-height:34px}
 .hrow>button.hmain{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;padding:10px 8px;text-align:left}.hmain span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hmain small{color:var(--muted)}
+/* Handles for resizing split windows */
+#splitters{position:absolute;inset:0;pointer-events:none;z-index:6}
+#stage .splitter{position:absolute;pointer-events:auto;touch-action:none}.splitter.v{cursor:col-resize}.splitter.h{cursor:row-resize}
+.splitter::after{content:"";position:absolute;background:var(--accent);opacity:0;border-radius:2px}
+.splitter.v::after{left:10px;top:0;bottom:0;width:2px}.splitter.h::after{left:0;right:0;top:calc(50% - 1px);height:2px}
+.splitter.h::before,.splitter.v::before{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--muted);opacity:.55;border-radius:2px}
+.splitter.h::before{width:36px;height:4px}.splitter.v::before{width:4px;height:36px}
+.splitter.drag::after,.splitter:hover::after{opacity:1}
 </style>
 </head>
 <body>
@@ -298,7 +306,7 @@ body.wsplit #tabs-row,body.wsplit #crumbs{display:none}#wtabs{z-index:5}
         <div id="editor-area">
           <div id="tabs-row"><div id="tabs"></div><div id="tab-actions"></div></div>
           <div id="crumbs"></div>
-          <div id="stage"><canvas id="c"></canvas><div id="wtabs"></div><div id="pvlayer"></div></div>
+          <div id="stage"><canvas id="c"></canvas><div id="wtabs"></div><div id="pvlayer"></div><div id="splitters"></div></div>
         </div>
         <section class="dock dock-bottom" id="dock-bottom" hidden></section>
       </div>
