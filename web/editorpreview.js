@@ -1,7 +1,7 @@
 // Draws the preview over each Neovim window that holds a preview buffer, and opens previews.
 import { lua, api } from './rpc.js';
 import { el, $, btn, toast, fail, writeClip } from './util.js';
-import { createPreview, baseUrl, canPreview, isHtml } from './previewdoc.js';
+import { createPreview, baseUrl, canPreview, isHtml, inApp } from './previewdoc.js';
 
 const panes = new Map();
 let busy = false;
@@ -31,7 +31,7 @@ export async function preview(mode, buf) {
 function pane(win) {
   const box = el('div', 'pvpane'), bar = el('div', 'pvbar'), host = el('div', 'phost');
   const p = { box, host, view: createPreview(host), seen: '', scripts: false, file: '' };
-  p.js = btn('debug-start', 'Run scripts in this page', () => { p.scripts = !p.scripts; p.js.classList.toggle('on', p.scripts); p.seen = ''; syncPreviews(); });
+  p.js = btn('debug-start', 'Run scripts in this page', () => { if (inApp()) return openInBrowser(p.file).catch(fail); p.scripts = !p.scripts; p.js.classList.toggle('on', p.scripts); p.seen = ''; syncPreviews(); });
   bar.append(p.js, btn('link-external', 'Open in browser', () => openInBrowser(p.file).catch(fail)), btn('refresh', 'Reload', () => { p.seen = ''; syncPreviews(); }));
   box.append(bar, host);
   for (const ev of ['touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel']) box.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });

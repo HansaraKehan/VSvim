@@ -1,3 +1,8 @@
+## What's new in 0.5.22
+
+- **New welcome message** on an empty editor, in place of Neovim's intro.
+- **Safer HTML preview.** Inside the Android app, scripts in a previewed page no longer run, because they could reach the app's native functions such as the clipboard. **Run scripts** opens the page in your browser instead.
+
 ## What's new in 0.5.21
 
 - **Resize split windows.** Drag the small grip on the divider between two windows, side by side or stacked.

@@ -2,7 +2,8 @@
 import { lua, api, token } from './rpc.js';
 import { el, esc, btn, toast, fail, dialog, writeClip, popupMenu } from './util.js';
 import { registerView } from './views.js';
-import { createPreview, baseUrl, canPreview, isHtml, extOf } from './previewdoc.js';
+import { preview } from './editorpreview.js';
+import { createPreview, baseUrl, canPreview, isHtml, extOf, inApp } from './previewdoc.js';
 import { parseCsv, csvSet, matches, compare, graphLanes } from './gridlogic.js';
 
 export const PANELS = true;
@@ -203,6 +204,11 @@ registerView({ id: 'preview', title: 'Preview', icon: 'open-preview', kind: 'pan
   const view = createPreview(host);
   const force = () => { seen = ''; ctx.draw(); };
   js.firstChild.onchange = force;
+  if (inApp()) {
+    // Scripts run in the browser instead (see previewdoc.js).
+    js.innerHTML = '';
+    js.append(button('Run scripts in browser', () => preview('browser')));
+  }
   bar.append(name, js, button('Reload', force));
   main.append(host);
   let busy = false;
@@ -223,7 +229,7 @@ registerView({ id: 'preview', title: 'Preview', icon: 'open-preview', kind: 'pan
       const text = await lua(BUF_TEXT, [b]);
       const info = await api('/api/x/previewkey');
       js.hidden = !isHtml(file);
-      view.show(file, text, baseUrl(file, info.root, info.key), js.firstChild.checked);
+      view.show(file, text, baseUrl(file, info.root, info.key), (js.firstChild.checked === true));
       name.textContent = file.split('/').pop();
       seen = id;
     } catch (e) { seen = ''; } finally { busy = false; }

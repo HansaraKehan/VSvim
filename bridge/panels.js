@@ -163,6 +163,7 @@ async function handle(method, p, u, root, body) {
   if (!p.startsWith('/api/x/')) return undefined;
   const op = p.slice('/api/x/'.length);
   if (method === 'GET') {
+    if (op === 'about') return { version: require('./package.json').version };
     if (op === 'previewkey') return { key: PREVIEW_KEY, root };
     if (op === 'graph') return graph(root);
     if (op === 'show') return { text: (await git(root, ['show', '--stat', '--patch', '--no-color', needHash(u.searchParams.get('hash'))])).slice(0, 60000) };

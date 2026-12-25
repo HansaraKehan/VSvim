@@ -285,6 +285,9 @@ body.wsplit #tabs-row,body.wsplit #crumbs{display:none}#wtabs{z-index:5}
 .splitter.h::before,.splitter.v::before{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--muted);opacity:.55;border-radius:2px}
 .splitter.h::before{width:36px;height:4px}.splitter.v::before{width:4px;height:36px}
 .splitter.drag::after,.splitter:hover::after{opacity:1}
+/* Welcome message on an empty editor; taps pass through to Neovim */
+#welcome{position:absolute;inset:36px 0 0 0;z-index:1;pointer-events:none;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--fg);container-type:inline-size}
+#welcome pre{margin:0;font:12px/1.55 monospace;font-size:min(14px,2.55cqw)}#welcome .love{margin-top:14px;font-size:15px}
 </style>
 </head>
 <body>
@@ -4319,11 +4322,14 @@ function frameDoc(ext, text, base, nonce, run) {
     'if(kind==="mmd"||kind==="mermaid"){o.innerHTML="<pre class=mermaid>"+E(src)+"</pre>";}else{' +
     // Math is taken out before Markdown sees it, but never out of code.
     'const math=[];const safe=src.split(/(```[\\s\\S]*?```|`[^`\\n]*`)/).map((p,i)=>i%2?p:p.replace(/\\$\\$([\\s\\S]+?)\\$\\$|\\$(?!\\s)([^$\\n]+?)(?<!\\s)\\$(?!\\d)/g,(m,a,b)=>"@@M"+(math.push([a||b,!!a])-1)+"@@")).join("");' +
-    'o.innerHTML=marked.parse(safe).replace(/@@M(\\d+)@@/g,(m,i)=>window.katex?katex.renderToString(math[i][0],{displayMode:math[i][1],throwOnError:false}):E(math[i][0]));' +
+    'o.innerHTML=marked.parse(safe).replace(/<\\/?(meta|iframe|frame|object|embed|base)\\b[^>]*>/gi,"").replace(/@@M(\\d+)@@/g,(m,i)=>window.katex?katex.renderToString(math[i][0],{displayMode:math[i][1],throwOnError:false}):E(math[i][0]));' +
     'o.querySelectorAll("code.language-mermaid").forEach(c=>{const p=c.parentNode;p.className="mermaid";p.textContent=c.textContent;});}' +
     'if(window.mermaid){mermaid.initialize({startOnLoad:false,theme:"dark"});mermaid.run().catch(()=>{}).then(()=>scrollTo(0,' + (Number(run) || 0) + '));}else scrollTo(0,' + (Number(run) || 0) + ');}' +
     'addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("a[href]");if(!a)return;const h=a.getAttribute("href");e.preventDefault();if(/^https?:/i.test(h))parent.postMessage({nv:"open",u:h},"*");});</' + 'script>';
 }
+
+// Android gives its native functions (clipboard and more) to every frame, sandboxed ones too.
+const inApp = () => !!window.Native;
 
 // Keeps one sandboxed frame inside host, and the reading position when the text changes.
 function createPreview(host) {
@@ -4340,7 +4346,7 @@ function createPreview(host) {
       const f = document.createElement('iframe');
       f.className = 'pframe';
       // Never allow-same-origin: the page being previewed must not reach the app or its token.
-      f.setAttribute('sandbox', !isHtml(file) || scripts ? 'allow-scripts' : '');
+      f.setAttribute('sandbox', !isHtml(file) || (scripts && !inApp()) ? 'allow-scripts' : '');
       f.setAttribute('referrerpolicy', 'no-referrer');
       const nonce = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
       f.srcdoc = frameDoc(extOf(file), text, base, nonce, y);
@@ -4353,7 +4359,79 @@ function createPreview(host) {
   };
 }
 
-return { extOf, canPreview, isHtml, baseUrl, createPreview };
+return { extOf, canPreview, isHtml, baseUrl, inApp, createPreview };
+})();
+__mods["editorpreview"] = (function () {
+'use strict';
+// Draws the preview over each Neovim window that holds a preview buffer, and opens previews.
+const { lua, api } = __mods["rpc"];
+const { el, $, btn, toast, fail, writeClip } = __mods["util"];
+const { createPreview, baseUrl, canPreview, isHtml, inApp } = __mods["previewdoc"];
+
+const panes = new Map();
+let busy = false;
+
+const externalUrl = (file, info) => location.origin + '/external.html#key=' + info.key + '&file=' + encodeURIComponent(file.slice(info.root.length + 1));
+
+async function openInBrowser(file) {
+  const info = await api('/api/x/previewkey');
+  if (!file.startsWith(info.root + '/')) return toast('Only files inside the open folder can be shown in a browser');
+  const url = externalUrl(file, info);
+  const copied = await writeClip(url);
+  if (window.Native && window.Native.openUrl) window.Native.openUrl(url); else window.open(url, '_blank', 'noopener');
+  toast((copied ? 'Link copied for other browsers. ' : '') + 'The browser shows the saved file.');
+}
+
+// mode: 'here' (in this window), 'side' (split to the right) or 'browser'. buf 0 means the current file.
+async function preview(mode, buf) {
+  try {
+    const file = await lua("local b=... if b==0 then b=vim.api.nvim_get_current_buf() end b=vim.b[b].nvgui_preview or b return vim.api.nvim_buf_get_name(b)", [buf || 0]);
+    if (!canPreview(file)) return toast('Preview works for saved Markdown, Mermaid, HTML and SVG files');
+    if (mode === 'browser') return await openInBrowser(file);
+    await lua("local b,s=... return require('nvgui.preview').open(b,s)", [buf || 0, mode === 'side']);
+    setTimeout(() => syncPreviews(), 150);
+  } catch (e) { fail(e); }
+}
+
+function pane(win) {
+  const box = el('div', 'pvpane'), bar = el('div', 'pvbar'), host = el('div', 'phost');
+  const p = { box, host, view: createPreview(host), seen: '', scripts: false, file: '' };
+  p.js = btn('debug-start', 'Run scripts in this page', () => { if (inApp()) return openInBrowser(p.file).catch(fail); p.scripts = !p.scripts; p.js.classList.toggle('on', p.scripts); p.seen = ''; syncPreviews(); });
+  bar.append(p.js, btn('link-external', 'Open in browser', () => openInBrowser(p.file).catch(fail)), btn('refresh', 'Reload', () => { p.seen = ''; syncPreviews(); }));
+  box.append(bar, host);
+  for (const ev of ['touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel']) box.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
+  $('pvlayer').append(box);
+  panes.set(win, p);
+  return p;
+}
+
+async function syncPreviews(metrics) {
+  if (metrics) syncPreviews.metrics = metrics;
+  if (busy || !syncPreviews.metrics) return;
+  busy = true;
+  try {
+    const list = await lua("return require('nvgui.preview').info()");
+    const wins = Array.isArray(list) ? list : [];
+    const m = syncPreviews.metrics();
+    const live = new Set();
+    for (const [win, row, col, width, height, src, file, tick] of wins) {
+      live.add(win);
+      const p = panes.get(win) || pane(win);
+      Object.assign(p.box.style, { left: col * m.cw + 'px', top: row * m.ch + 'px', width: width * m.cw + 'px', height: height * m.ch + 'px' });
+      const id = src + ':' + tick + ':' + p.scripts;
+      if (id === p.seen) continue;
+      const text = await lua("return table.concat(vim.api.nvim_buf_get_lines(..., 0, -1, false), '\\n')", [src]);
+      const info = await api('/api/x/previewkey');
+      p.file = file;
+      p.js.hidden = !isHtml(file);
+      p.view.show(file, text, baseUrl(file, info.root, info.key), p.scripts);
+      p.seen = id;
+    }
+    for (const [win, p] of panes) if (!live.has(win)) { p.view.destroy(); p.box.remove(); panes.delete(win); }
+  } catch (e) { /* editor busy */ } finally { busy = false; }
+}
+
+return { preview, syncPreviews };
 })();
 __mods["gridlogic"] = (function () {
 'use strict';
@@ -4440,7 +4518,8 @@ __mods["panels"] = (function () {
 const { lua, api, token } = __mods["rpc"];
 const { el, esc, btn, toast, fail, dialog, writeClip, popupMenu } = __mods["util"];
 const { registerView } = __mods["views"];
-const { createPreview, baseUrl, canPreview, isHtml, extOf } = __mods["previewdoc"];
+const { preview } = __mods["editorpreview"];
+const { createPreview, baseUrl, canPreview, isHtml, extOf, inApp } = __mods["previewdoc"];
 const { parseCsv, csvSet, matches, compare, graphLanes } = __mods["gridlogic"];
 
 const PANELS = true;
@@ -4641,6 +4720,11 @@ registerView({ id: 'preview', title: 'Preview', icon: 'open-preview', kind: 'pan
   const view = createPreview(host);
   const force = () => { seen = ''; ctx.draw(); };
   js.firstChild.onchange = force;
+  if (inApp()) {
+    // Scripts run in the browser instead (see previewdoc.js).
+    js.innerHTML = '';
+    js.append(button('Run scripts in browser', () => preview('browser')));
+  }
   bar.append(name, js, button('Reload', force));
   main.append(host);
   let busy = false;
@@ -4661,7 +4745,7 @@ registerView({ id: 'preview', title: 'Preview', icon: 'open-preview', kind: 'pan
       const text = await lua(BUF_TEXT, [b]);
       const info = await api('/api/x/previewkey');
       js.hidden = !isHtml(file);
-      view.show(file, text, baseUrl(file, info.root, info.key), js.firstChild.checked);
+      view.show(file, text, baseUrl(file, info.root, info.key), (js.firstChild.checked === true));
       name.textContent = file.split('/').pop();
       seen = id;
     } catch (e) { seen = ''; } finally { busy = false; }
@@ -4862,78 +4946,6 @@ registerView({ id: 'graph', title: 'Git Graph', icon: 'git-commit', kind: 'panel
 
 return { PANELS };
 })();
-__mods["editorpreview"] = (function () {
-'use strict';
-// Draws the preview over each Neovim window that holds a preview buffer, and opens previews.
-const { lua, api } = __mods["rpc"];
-const { el, $, btn, toast, fail, writeClip } = __mods["util"];
-const { createPreview, baseUrl, canPreview, isHtml } = __mods["previewdoc"];
-
-const panes = new Map();
-let busy = false;
-
-const externalUrl = (file, info) => location.origin + '/external.html#key=' + info.key + '&file=' + encodeURIComponent(file.slice(info.root.length + 1));
-
-async function openInBrowser(file) {
-  const info = await api('/api/x/previewkey');
-  if (!file.startsWith(info.root + '/')) return toast('Only files inside the open folder can be shown in a browser');
-  const url = externalUrl(file, info);
-  const copied = await writeClip(url);
-  if (window.Native && window.Native.openUrl) window.Native.openUrl(url); else window.open(url, '_blank', 'noopener');
-  toast((copied ? 'Link copied for other browsers. ' : '') + 'The browser shows the saved file.');
-}
-
-// mode: 'here' (in this window), 'side' (split to the right) or 'browser'. buf 0 means the current file.
-async function preview(mode, buf) {
-  try {
-    const file = await lua("local b=... if b==0 then b=vim.api.nvim_get_current_buf() end b=vim.b[b].nvgui_preview or b return vim.api.nvim_buf_get_name(b)", [buf || 0]);
-    if (!canPreview(file)) return toast('Preview works for saved Markdown, Mermaid, HTML and SVG files');
-    if (mode === 'browser') return await openInBrowser(file);
-    await lua("local b,s=... return require('nvgui.preview').open(b,s)", [buf || 0, mode === 'side']);
-    setTimeout(() => syncPreviews(), 150);
-  } catch (e) { fail(e); }
-}
-
-function pane(win) {
-  const box = el('div', 'pvpane'), bar = el('div', 'pvbar'), host = el('div', 'phost');
-  const p = { box, host, view: createPreview(host), seen: '', scripts: false, file: '' };
-  p.js = btn('debug-start', 'Run scripts in this page', () => { p.scripts = !p.scripts; p.js.classList.toggle('on', p.scripts); p.seen = ''; syncPreviews(); });
-  bar.append(p.js, btn('link-external', 'Open in browser', () => openInBrowser(p.file).catch(fail)), btn('refresh', 'Reload', () => { p.seen = ''; syncPreviews(); }));
-  box.append(bar, host);
-  for (const ev of ['touchstart', 'touchmove', 'touchend', 'mousedown', 'wheel']) box.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
-  $('pvlayer').append(box);
-  panes.set(win, p);
-  return p;
-}
-
-async function syncPreviews(metrics) {
-  if (metrics) syncPreviews.metrics = metrics;
-  if (busy || !syncPreviews.metrics) return;
-  busy = true;
-  try {
-    const list = await lua("return require('nvgui.preview').info()");
-    const wins = Array.isArray(list) ? list : [];
-    const m = syncPreviews.metrics();
-    const live = new Set();
-    for (const [win, row, col, width, height, src, file, tick] of wins) {
-      live.add(win);
-      const p = panes.get(win) || pane(win);
-      Object.assign(p.box.style, { left: col * m.cw + 'px', top: row * m.ch + 'px', width: width * m.cw + 'px', height: height * m.ch + 'px' });
-      const id = src + ':' + tick + ':' + p.scripts;
-      if (id === p.seen) continue;
-      const text = await lua("return table.concat(vim.api.nvim_buf_get_lines(..., 0, -1, false), '\\n')", [src]);
-      const info = await api('/api/x/previewkey');
-      p.file = file;
-      p.js.hidden = !isHtml(file);
-      p.view.show(file, text, baseUrl(file, info.root, info.key), p.scripts);
-      p.seen = id;
-    }
-    for (const [win, p] of panes) if (!live.has(win)) { p.view.destroy(); p.box.remove(); panes.delete(win); }
-  } catch (e) { /* editor busy */ } finally { busy = false; }
-}
-
-return { preview, syncPreviews };
-})();
 __mods["splitters"] = (function () {
 'use strict';
 // Drag handles on the dividers between split windows. Neovim does the resizing.
@@ -5008,6 +5020,63 @@ function handle(kind, win, style, env) {
 }
 
 return { renderSplitters };
+})();
+__mods["welcome"] = (function () {
+'use strict';
+// The welcome message on an empty editor (it replaces Neovim's own intro).
+const { lua, api } = __mods["rpc"];
+const { el, $ } = __mods["util"];
+const { S } = __mods["state"];
+
+const EMPTY = "local b=vim.api.nvim_get_current_buf() local n=0 for _,w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do if vim.api.nvim_win_get_config(w).relative=='' then n=n+1 end end " +
+  "return n==1 and vim.api.nvim_buf_get_name(b)=='' and vim.bo[b].buftype=='' and not vim.bo[b].modified and vim.api.nvim_buf_line_count(b)==1 and vim.api.nvim_buf_get_lines(b,0,1,false)[1]==''";
+const RULE = '  ──────────────────────────────────────────────────────────';
+
+const welcomeText = (version) => [
+  '                Neovim GUI  ·  v' + version,
+  '       Copyright (c) 2026 HansaraKehan  (VSvim)',
+  '          https://github.com/HansaraKehan',
+  '',
+  RULE,
+  '    Splits & Tabs    Drag grips to resize · Move splits cleanly',
+  '    Live Preview     Markdown, Mermaid, HTML, SVG & browsers',
+  '    Data & API       CSV/TSV/SQLite sheets · HTTP & Git Graph',
+  '    Copilot Chat     Streaming replies · History · Own Settings',
+  '    Terminal         Copy/paste & Run output in bottom panel',
+  RULE,
+  '',
+  '  Open a folder (Ctrl+K Ctrl+O), pick a file in Explorer,',
+  '  or toggle panels from View / Copilot gear.',
+].join('\n');
+
+// Set only in the special build (see .github/workflows/build-special.yml).
+const dedication = () => {
+  try { return window.Native && window.Native.dedication ? String(window.Native.dedication() || '') : ''; } catch (e) { return ''; }
+};
+
+let version = '', busy = false;
+
+async function syncWelcome() {
+  if (busy) return;
+  busy = true;
+  try {
+    const show = !String(S.st.mode || '').startsWith('i') && (await lua(EMPTY)) === true;
+    let box = $('welcome');
+    if (!show) { if (box) box.remove(); return; }
+    if (box) return;
+    if (!version) version = (await api('/api/x/about')).version;
+    box = el('div');
+    box.id = 'welcome';
+    const text = el('pre');
+    text.textContent = welcomeText(version);
+    box.append(text);
+    const love = dedication();
+    if (love) { const p = el('div', 'love'); p.textContent = love; box.append(p); }
+    $('stage').append(box);
+  } catch (e) { /* editor busy */ } finally { busy = false; }
+}
+
+return { welcomeText, syncWelcome };
 })();
 __mods["overview"] = (function () {
 'use strict';
@@ -5270,6 +5339,7 @@ const { VIEWS, refreshGit, mountCopilotAccount } = __mods["views"];
 const { PANELS } = __mods["panels"];
 const { preview, syncPreviews } = __mods["editorpreview"];
 const { renderSplitters } = __mods["splitters"];
+const { syncWelcome } = __mods["welcome"];
 const { THEMES, applyTheme, syntaxColors, previewColors, SYNTAX_LABELS } = __mods["themes"];
 const { nvimOptions, gridOptions, menuBarMode, sideDocks, nvimTheme } = __mods["apply"];
 const { tabsFrom, baseName, fuzzy, prettyKey, languageName, crumbs } = __mods["logic"];
@@ -5550,6 +5620,7 @@ async function pollStatus() {
     const wins = await lua("return require('nvgui.wintabs').info()").catch(() => []);
     renderWinTabs(Array.isArray(wins) ? wins : []);
     syncPreviews(gridMetrics);
+    syncWelcome();
     renderSplitters(Array.isArray(wins) ? wins : [], { metrics: gridMetrics, onMove: () => pollStatus() });
     if (before !== S.st.mod + '|' + S.st.name && !document.body.classList.contains('wsplit')) renderTabs();
   } catch (e) { /* editor busy or a prompt is open */ }

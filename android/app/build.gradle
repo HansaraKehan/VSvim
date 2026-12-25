@@ -15,8 +15,12 @@ android {
         applicationId 'dev.nvgui.app'
         minSdk 24
         targetSdk 34
-        versionCode 27
-        versionName '0.5.21'
+        versionCode 28
+        versionName '0.5.22'
+        // Empty in normal builds. build-special.yml sets it. Non-ASCII characters are escaped for the Java compiler.
+        def dedication = (System.getenv('NVGUI_DEDICATION') ?: '').replace('"', '').replace('\\', '')
+        def escaped = dedication.toCharArray().collect { (it as int) < 128 ? it.toString() : String.format('\\u%04x', it as int) }.join()
+        buildConfigField 'String', 'DEDICATION', ('"' + escaped + '"').toString()
         // The workflow runs inside the project's repository, so the app can learn where to download the backend from.
         buildConfigField 'String', 'REPO', ("\"" + (System.getenv('GITHUB_REPOSITORY') ?: '') + "\"").toString()
     }

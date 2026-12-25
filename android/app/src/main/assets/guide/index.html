@@ -267,6 +267,8 @@ if (typeof module !== 'undefined') module.exports = GuideLogic;
       c.append(art(SVG.logo, 'float'), h('h1', {}, 'Connect your editor'), h('p', { class: 'lead' }, 'Nvim GUI shows Neovim on your phone. It needs a small helper running in Termux. This guide sets it up in a few taps.'), h('div', { class: 'sp' }),
         btn('Set up automatically', function () { go('termux'); }),
         btn('I already run the backend myself', function () { go('manual'); }, 'text'));
+      var love = N.dedication ? N.dedication() : '';
+      if (love) c.append(h('p', { class: 'lead', style: 'text-align:center;margin-top:12px' }, love));
     },
     termux: function (c, up) {
       var ch = chip('Looking for Termux...', 'Termux is installed');

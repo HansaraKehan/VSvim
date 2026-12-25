@@ -385,6 +385,10 @@ class MainActivity : Activity() {
 
     /** What the guide and the editor page can ask the app to do. */
     inner class Bridge {
+        // The dedication of the special build, empty otherwise.
+        @JavascriptInterface
+        fun dedication(): String = BuildConfig.DEDICATION
+
         @JavascriptInterface
         fun state(): String {
             val o = JSONObject()

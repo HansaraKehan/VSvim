@@ -286,6 +286,9 @@ body.wsplit #tabs-row,body.wsplit #crumbs{display:none}#wtabs{z-index:5}
 .splitter.h::before,.splitter.v::before{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--muted);opacity:.55;border-radius:2px}
 .splitter.h::before{width:36px;height:4px}.splitter.v::before{width:4px;height:36px}
 .splitter.drag::after,.splitter:hover::after{opacity:1}
+/* Welcome message on an empty editor; taps pass through to Neovim */
+#welcome{position:absolute;inset:36px 0 0 0;z-index:1;pointer-events:none;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--fg);container-type:inline-size}
+#welcome pre{margin:0;font:12px/1.55 monospace;font-size:min(14px,2.55cqw)}#welcome .love{margin-top:14px;font-size:15px}
 </style>
 </head>
 <body>

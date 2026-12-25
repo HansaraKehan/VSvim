@@ -6,6 +6,7 @@ local function warn(mod, err)
 end
 
 function M.setup()
+  vim.opt.shortmess:append('I') -- the app shows its own welcome message
   -- Neovim always draws a status line between windows that are stacked. Show it as a plain divider, without the path.
   vim.opt.fillchars:append({ stl = '─', stlnc = '─' })
   vim.o.statusline = '%#WinSeparator#%='

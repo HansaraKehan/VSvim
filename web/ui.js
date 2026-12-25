@@ -12,6 +12,7 @@ import { VIEWS, refreshGit, mountCopilotAccount } from './views.js';
 import { PANELS } from './panels.js';
 import { preview, syncPreviews } from './editorpreview.js';
 import { renderSplitters } from './splitters.js';
+import { syncWelcome } from './welcome.js';
 import { THEMES, applyTheme, syntaxColors, previewColors, SYNTAX_LABELS } from './themes.js';
 import { nvimOptions, gridOptions, menuBarMode, sideDocks, nvimTheme } from './apply.js';
 import { tabsFrom, baseName, fuzzy, prettyKey, languageName, crumbs } from './logic.js';
@@ -292,6 +293,7 @@ async function pollStatus() {
     const wins = await lua("return require('nvgui.wintabs').info()").catch(() => []);
     renderWinTabs(Array.isArray(wins) ? wins : []);
     syncPreviews(gridMetrics);
+    syncWelcome();
     renderSplitters(Array.isArray(wins) ? wins : [], { metrics: gridMetrics, onMove: () => pollStatus() });
     if (before !== S.st.mod + '|' + S.st.name && !document.body.classList.contains('wsplit')) renderTabs();
   } catch (e) { /* editor busy or a prompt is open */ }
