@@ -1,0 +1,45 @@
+name: Build APK (special)
+
+# Run by hand: Actions tab -> "Build APK (special)" -> Run workflow.
+# Builds the same app with a dedication on the setup welcome screen and the editor welcome message.
+# It publishes no release, so normal users are not affected. Download the APK from the run's "Artifacts".
+# Run it after the normal "Build APK" has released the same version: the app downloads its backend from that release.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that the code supports the dedication
+        run: grep -q NVGUI_DEDICATION android/app/build.gradle
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        working-directory: android
+        env:
+          NVGUI_DEDICATION: "Made with love for Mal ❤️"
+        run: gradle assembleDebug --no-daemon
+
+      - name: Collect output
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk out/nvgui-special.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nvgui-special
+          path: out/nvgui-special.apk
