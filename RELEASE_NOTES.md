@@ -1,3 +1,8 @@
+## What's new in 0.5.23
+
+- **Welcome message lined up.** The title, feature table and closing lines are now centred on the same axis, on any screen size.
+- **App icon on the welcome message**, drawn as text art.
+
 ## What's new in 0.5.22
 
 - **New welcome message** on an empty editor, in place of Neovim's intro.

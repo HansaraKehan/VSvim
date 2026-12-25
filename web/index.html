@@ -287,8 +287,12 @@ body.wsplit #tabs-row,body.wsplit #crumbs{display:none}#wtabs{z-index:5}
 .splitter.h::before{width:36px;height:4px}.splitter.v::before{width:4px;height:36px}
 .splitter.drag::after,.splitter:hover::after{opacity:1}
 /* Welcome message on an empty editor; taps pass through to Neovim */
-#welcome{position:absolute;inset:36px 0 0 0;z-index:1;pointer-events:none;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--fg);container-type:inline-size}
-#welcome pre{margin:0;font:12px/1.55 monospace;font-size:min(14px,2.55cqw)}#welcome .love{margin-top:14px;font-size:15px}
+#welcome{position:absolute;inset:36px 0 0 0;z-index:1;pointer-events:none;overflow:hidden;container-type:size;color:var(--fg)}
+#welcome{display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:monospace;text-align:center}
+#welcome>*{flex:none;white-space:pre;line-height:1.55;font-size:14px;font-size:min(14px,2.4cqw,2.7cqh)}
+#welcome .wicon{margin:0 0 1em;font-family:monospace;line-height:1.15;text-align:left;color:var(--muted)}.wicon .ch{color:#3794ff}.wicon .us{color:var(--fg)}
+.wtable{display:grid;grid-template-columns:auto auto;column-gap:3ch;text-align:left;margin:1em 0;padding:.5em 2ch;border-top:1px solid var(--muted);border-bottom:1px solid var(--muted)}
+#welcome .love{margin-top:1em}
 </style>
 </head>
 <body>
